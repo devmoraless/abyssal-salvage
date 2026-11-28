@@ -422,4 +422,78 @@ return {
 		end
 		assert(res.kick == true, "but a burst inside the window still is")
 	end,
+
+	cancel_from_a_bite_starts_a_cooldown = function()
+		assert(Fishing.CANCEL_COOLDOWN_SECONDS == 5, "5 s by default (to validate)")
+		local w = setup()
+		assert(w.fishing:cooldown(1) == 0, "a player who has not cancelled anything has no cooldown")
+		toBite(w, 1)
+		assert(w.fishing:cooldown(1) == 0, "a bite alone starts no cooldown")
+		assert(w.fishing:cancel(1), "cancelling a bite still ends the session")
+		assert(w.fishing:state(1) == "idle", "the session is over")
+		assert(
+			w.fishing:cooldown(1) == Fishing.CANCEL_COOLDOWN_SECONDS,
+			"throwing a bite away starts the full recast cooldown: " .. tostring(w.fishing:cooldown(1))
+		)
+		w.advance(2)
+		assert(w.fishing:cooldown(1) == Fishing.CANCEL_COOLDOWN_SECONDS - 2, "and it counts down with the clock")
+		assert(w.fishing:cooldown(2) == 0, "the cooldown belongs to the player who cancelled, nobody else")
+	end,
+
+	cancel_while_waiting_has_no_cooldown = function()
+		local w = setup()
+		assert(w.fishing:cast(1, request()).ok)
+		w.advance(1)
+		assert(w.fishing:cancel(1), "cancel while waiting for the bite")
+		assert(w.fishing:cooldown(1) == 0, "nothing was rolled yet, so there is nothing to re-roll: no cooldown")
+		local again = w.fishing:cast(1, request())
+		assert(again.ok, "the next cast is accepted at once: " .. tostring(again.reason))
+		assert(not w.fishing:cancel(2), "cancel with no session is a no-op")
+		assert(w.fishing:cooldown(2) == 0, "and starts no cooldown either")
+	end,
+
+	a_cast_during_the_cooldown_is_refused_without_a_strike = function()
+		local w = setup()
+		toBite(w, 1)
+		w.fishing:cancel(1)
+		local res = w.fishing:cast(1, request())
+		assert(not res.ok and res.reason == "cooldown", "refused with a reason: " .. tostring(res.reason))
+		assert(res.suspicious ~= true and res.kick ~= true, "an impatient player is not a cheater")
+		assert(
+			res.retryAfter == Fishing.CANCEL_COOLDOWN_SECONDS,
+			"it says how long is left: " .. tostring(res.retryAfter)
+		)
+		assert(w.fishing:state(1) == "idle", "a refused cast starts no session")
+		assert(#w.rolled == 1, "and rolls nothing new")
+		for _ = 1, Fishing.STRIKE_LIMIT + 1 do
+			res = w.fishing:cast(1, request())
+		end
+		assert(not res.ok and res.reason == "cooldown" and res.kick ~= true, "mashing the cast button never kicks")
+		assert(w.fishing:strikes(1) == 0, "no strike was counted")
+		assert(w.fishing:cast(2, request()).ok, "another player casts freely meanwhile")
+	end,
+
+	the_cooldown_ends = function()
+		local w = setup()
+		toBite(w, 1)
+		w.fishing:cancel(1)
+		w.advance(Fishing.CANCEL_COOLDOWN_SECONDS - 1)
+		local early = w.fishing:cast(1, request())
+		assert(not early.ok and early.reason == "cooldown" and early.retryAfter == 1, "one second left: still refused")
+		w.advance(1)
+		assert(w.fishing:cooldown(1) == 0, "the cooldown is over")
+		local cast = w.fishing:cast(1, request())
+		assert(cast.ok, "a cast once the cooldown has passed is accepted: " .. tostring(cast.reason))
+		w.advance(20)
+		assert(w.fishing:bite(1, cast.sessionId).ok, "and that session bites as usual")
+		w.advance(3)
+		assert(w.fishing:extract(1).ok, "and is extracted as usual")
+		assert(w.fishing:cooldown(1) == 0, "an extraction starts no cooldown")
+		assert(w.fishing:cast(1, request()).ok, "so the next cast is immediate")
+		local w2 = setup()
+		toBite(w2, 1)
+		w2.fishing:cancel(1)
+		w2.fishing:leave(1)
+		assert(w2.fishing:cooldown(1) == 0, "a player who left leaves no cooldown behind")
+	end,
 }
