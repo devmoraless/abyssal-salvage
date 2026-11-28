@@ -51,4 +51,59 @@ function Showcase.canCarry(profile: { inventory: { Fish } }, fishId: any): (bool
 	return false, "not_in_inventory"
 end
 
+-- What a carried model may contain. A creature model needs parts, attachments, meshes, decals and a name tag; nothing
+-- else belongs on a player. Anything a content mistake could add (a Script that would run in Workspace, a LocalScript
+-- that would run on the carrier's client, a force that pushes the carrier, a Humanoid, a ClickDetector, a prompt) is
+-- refused. Existing welds are refused too: the model is welded again, and a stray weld could pull it toward parts
+-- outside it.
+local ALLOWED_CLASSES = {
+	"Model",
+	"Folder",
+	"BasePart",
+	"Attachment",
+	"DataModelMesh",
+	"Decal",
+	"Texture",
+	"SurfaceAppearance",
+	"BillboardGui",
+	"GuiObject",
+	"UIBase",
+	"ParticleEmitter",
+	"Light",
+	"Highlight",
+	"Beam",
+	"Trail",
+	"ValueBase",
+}
+
+-- These ARE BaseParts or Models, so the allow list alone would keep them. They carry behavior: a Seat seats whoever
+-- touches it, a SpawnLocation becomes a place players spawn at, a TrussPart is climbable, a Tool or an Accessory is
+-- something a character equips (both are Models), and an Actor runs scripts in parallel. An engine test on 2026-11-28
+-- showed a Seat surviving the sanitizer for exactly this reason.
+local DENIED_CLASSES = {
+	"Seat",
+	"VehicleSeat",
+	"SpawnLocation",
+	"TrussPart",
+	"Terrain",
+	"BackpackItem", -- Tool and HopperBin
+	"Accoutrement", -- Accessory and Hat
+	"Actor",
+}
+
+-- True when `instance` may stay on a carried model. The denied classes win over the allowed ones.
+function Showcase.keep(instance: any): boolean
+	for _, className in DENIED_CLASSES do
+		if instance:IsA(className) then
+			return false
+		end
+	end
+	for _, className in ALLOWED_CLASSES do
+		if instance:IsA(className) then
+			return true
+		end
+	end
+	return false
+end
+
 return Showcase
