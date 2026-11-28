@@ -39,6 +39,8 @@ Fishing.MAX_CAST_DISTANCE = 65 -- studs
 Fishing.MIN_EXTRACT_SECONDS = 2.0 -- after the bite
 Fishing.BITE_TOLERANCE_SECONDS = 0.5 -- a timer that fires a hair early is not an early bite
 Fishing.STRIKE_LIMIT = 8
+-- Only strikes this recent count, so rare honest races over a long session never add up to a kick.
+Fishing.STRIKE_WINDOW_SECONDS = 120
 -- TO VALIDATE: the GDD only says "a random interval".
 Fishing.BITE_DELAY_SECONDS = { min = 3, max = 9 }
 -- Budgets per player and remote (RateLimit). Over budget the call is dropped.
@@ -55,7 +57,7 @@ export type Machine = typeof(setmetatable(
 	{} :: {
 		_deps: Deps,
 		_sessions: { [any]: any },
-		_strikes: { [any]: number },
+		_strikes: { [any]: { number } }, -- per player: the clock times of recent strikes
 		_nextSession: number,
 	},
 	Fishing
@@ -69,8 +71,17 @@ local function isFinite(value: any): boolean
 	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
 
+-- A real Vector3 is not a table (it is a vector or userdata), so read X, Y and Z on whatever arrives, guarded: a
+-- number, a boolean, a function or a string has no components, and anything with a NaN or infinite one is refused.
 local function isPoint(p: any): boolean
-	return type(p) == "table" and isFinite(p.X) and isFinite(p.Y) and isFinite(p.Z)
+	local kind = type(p)
+	if kind ~= "table" and kind ~= "userdata" and kind ~= "vector" then
+		return false
+	end
+	local ok, x, y, z = pcall(function()
+		return p.X, p.Y, p.Z
+	end)
+	return ok and isFinite(x) and isFinite(y) and isFinite(z)
 end
 
 -- The deepest zone a harpoon level opens: the best unlocksZone among the harpoons up to that level.
@@ -96,10 +107,28 @@ function Fishing.valueOf(speciesId: string, mutationId: string, kg: number): num
 	return math.floor(species.baseValue * mutation.valueMultiplier * (kg / middle) + 0.5)
 end
 
+-- The strikes of a player that are still inside the window (older ones are dropped).
+local function recentStrikes(self: Machine, key: any): { number }
+	local list = self._strikes[key]
+	if list == nil then
+		return {}
+	end
+	local now = self._deps.clock()
+	local kept: { number } = {}
+	for _, at in list do
+		if now - at < Fishing.STRIKE_WINDOW_SECONDS then
+			table.insert(kept, at)
+		end
+	end
+	self._strikes[key] = if #kept > 0 then kept else nil
+	return kept
+end
+
 local function strike(self: Machine, key: any): number
-	local n = (self._strikes[key] or 0) + 1
-	self._strikes[key] = n
-	return n
+	local list = recentStrikes(self, key)
+	table.insert(list, self._deps.clock())
+	self._strikes[key] = list
+	return #list
 end
 
 local function refuse(self: Machine, key: any, reason: string, suspicious: boolean): any
@@ -116,7 +145,12 @@ function Fishing.state(self: Machine, key: any): string
 end
 
 function Fishing.strikes(self: Machine, key: any): number
-	return self._strikes[key] or 0
+	return #recentStrikes(self, key)
+end
+
+-- For a check the machine cannot make itself (for example the remote argument was not a Vector3): count the strike.
+function Fishing.flag(self: Machine, key: any, reason: string): any
+	return refuse(self, key, reason, true)
 end
 
 -- Starts a session when the cast passes every check; otherwise changes nothing.

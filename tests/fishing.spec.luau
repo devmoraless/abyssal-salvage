@@ -1,4 +1,5 @@
 --!strict
+local roblox = require("@lune/roblox")
 local Fishing = require("../src/shared/Fishing")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
 local Remotes = require("../src/shared/Remotes")
@@ -357,5 +358,68 @@ return {
 			)
 		end
 		assert(count(Fishing.RATE_LIMITS) == 3, "only the three client remotes of fishing")
+	end,
+
+	real_vector3_values_are_accepted_for_origin_and_point = function()
+		-- The server passes HumanoidRootPart.Position and the remote's point: real Vector3 values, not tables.
+		local w = setup()
+		local res = w.fishing:cast(1, {
+			origin = roblox.Vector3.new(0, 10, 0),
+			point = roblox.Vector3.new(30, 10, 0),
+			zoneTier = 1,
+			harpoonLevel = 1,
+		})
+		assert(res.ok, "an honest cast with real Vector3 values must work: " .. tostring(res.reason))
+		assert(w.fishing:strikes(1) == 0, "and must not count as a strike")
+		local far = w.fishing:cast(2, {
+			origin = roblox.Vector3.new(0, 10, 0),
+			point = roblox.Vector3.new(66, 10, 0),
+			zoneTier = 1,
+			harpoonLevel = 1,
+		})
+		assert(not far.ok and far.reason == "too_far", "the distance is still measured with real vectors")
+		local nan = w.fishing:cast(3, {
+			origin = roblox.Vector3.new(0, 10, 0),
+			point = roblox.Vector3.new(0 / 0, 10, 0),
+			zoneTier = 1,
+			harpoonLevel = 1,
+		})
+		assert(not nan.ok and nan.reason == "invalid_point", "NaN inside a real vector is still refused")
+		for _, junk in { 5, true, print, "x" } do
+			local res2 = w.fishing:cast(
+				4,
+				{ origin = junk, point = roblox.Vector3.new(1, 1, 1), zoneTier = 1, harpoonLevel = 1 }
+			)
+			assert(not res2.ok and res2.reason == "invalid_point", "a " .. type(junk) .. " is not a point")
+		end
+	end,
+
+	a_request_flagged_outside_the_machine_still_counts_as_a_strike = function()
+		local w = setup()
+		local res = w.fishing:flag(1, "not_a_vector3")
+		assert(
+			not res.ok and res.suspicious == true and res.strikes == 1 and res.reason == "not_a_vector3",
+			"flag counts a strike"
+		)
+		for _ = 1, Fishing.STRIKE_LIMIT - 1 do
+			res = w.fishing:flag(1, "not_a_vector3")
+		end
+		assert(res.kick == true, "repeating it eventually asks for a kick")
+	end,
+
+	strikes_fade_with_time_so_honest_races_do_not_add_up = function()
+		local w = setup()
+		for _ = 1, Fishing.STRIKE_LIMIT - 1 do
+			w.fishing:flag(1, "race")
+		end
+		assert(w.fishing:strikes(1) == Fishing.STRIKE_LIMIT - 1, "just under the limit")
+		w.advance(Fishing.STRIKE_WINDOW_SECONDS + 1)
+		assert(w.fishing:strikes(1) == 0, "old strikes no longer count")
+		local res = w.fishing:flag(1, "race")
+		assert(res.strikes == 1 and res.kick ~= true, "a long session of rare honest races is never kicked")
+		for _ = 1, Fishing.STRIKE_LIMIT do
+			res = w.fishing:flag(2, "burst")
+		end
+		assert(res.kick == true, "but a burst inside the window still is")
 	end,
 }

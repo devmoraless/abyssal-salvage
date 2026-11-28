@@ -109,8 +109,7 @@ local function handleRefusal(player: Player, what: string, result: any)
 	end
 	warn(
 		string.format(
-			"[FishingService] %s (%d) sent an impossible %s: %s (strike %d)",
-			player.Name,
+			"[FishingService] %d sent an impossible %s: %s (strike %d)",
 			player.UserId,
 			what,
 			tostring(result.reason),
@@ -131,12 +130,30 @@ local function luckContext(player: Player, profile: any): any
 	}
 end
 
+-- The bite timer. A timer that fires a hair before the machine's own clock says "not_yet": try again shortly
+-- instead of leaving the session stuck in waiting.
+local BITE_RETRIES = 4
+local BITE_RETRY_SECONDS = 0.5
+
+local function tryBite(player: Player, userId: number, sessionId: string, retriesLeft: number)
+	if player.Parent == nil then
+		return
+	end
+	local bite = machine:bite(userId, sessionId)
+	if bite.ok then
+		-- Only the difficulty (and the species with the Anomaly Radar): the catch stays on the server.
+		events.BiteTriggered:FireClient(player, { difficulty = bite.difficulty, speciesId = bite.speciesId })
+	elseif bite.reason == "not_yet" and retriesLeft > 0 then
+		task.delay(BITE_RETRY_SECONDS, tryBite, player, userId, sessionId, retriesLeft - 1)
+	end
+end
+
 local function onRequestCast(player: Player, point: any)
 	if not limiter:allow(player.UserId, "RequestCast") then
 		return
 	end
 	if typeof(point) ~= "Vector3" then
-		handleRefusal(player, "cast", { suspicious = true, reason = "not a Vector3", strikes = 1 })
+		handleRefusal(player, "cast", machine:flag(player.UserId, "not_a_vector3"))
 		return
 	end
 	local profile = dataService.get(player)
@@ -148,6 +165,11 @@ local function onRequestCast(player: Player, point: any)
 	local context = luckContext(player, profile)
 	local infinite = hasPass(player, "InfiniteStorage")
 	local inventorySize = #profile.inventory
+	local radar = hasPass(player, "AnomalyRadar")
+	-- hasPass may yield: if the player left meanwhile, do not open a session nobody will ever close.
+	if player.Parent == nil then
+		return
+	end
 	local result = machine:cast(player.UserId, {
 		origin = root.Position,
 		point = point,
@@ -155,7 +177,7 @@ local function onRequestCast(player: Player, point: any)
 		harpoonLevel = profile.harpoonLevel,
 		inventoryFull = inventorySize >= Profile.HARD_INVENTORY_CAP
 			or (not infinite and inventorySize >= EconomyConfig.inventoryCap),
-		radar = hasPass(player, "AnomalyRadar"),
+		radar = radar,
 		biteSpeedBonus = if context.totem then EventsConfig.totem.biteSpeedBonus else 0,
 		context = context,
 	})
@@ -163,17 +185,7 @@ local function onRequestCast(player: Player, point: any)
 		handleRefusal(player, "cast", result)
 		return
 	end
-	local userId, sessionId = player.UserId, result.sessionId
-	task.delay(result.biteAfter, function()
-		if player.Parent == nil then
-			return
-		end
-		local bite = machine:bite(userId, sessionId)
-		if bite.ok then
-			-- Only the difficulty (and the species with the Anomaly Radar): the catch stays on the server.
-			events.BiteTriggered:FireClient(player, { difficulty = bite.difficulty, speciesId = bite.speciesId })
-		end
-	end)
+	task.delay(result.biteAfter, tryBite, player, player.UserId, result.sessionId, BITE_RETRIES)
 end
 
 local function announcementText(player: Player, fish: any): string
