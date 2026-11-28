@@ -11,3 +11,4 @@
 ## History
 - 1795835863 | CLAIMED | devmoraless-1 | claim; next: write the three tests with real Instances, then `Showcase.keep` and use it in `sanitize` | Harness: unknown | Model: unknown
 - 1795835962 | REVIEW | devmoraless-1 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/10; evidence: lune run tests showcase exit 0 (8 passed); full smoke selene+stylua+lune run tests (90 passed)+rojo build exit 0; red recorded on two assertions first; the Tool-is-a-Model case was found by the new test itself; third bullet (stopCarrying on sell and trade) lives in AS-012 and AS-020; not re-run in the engine · red at 7f98fa1: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
+- 1795836025 | REVIEW | david-r | review; approve; SHA 2e42b1dfb996b64e30478789154400bcce8646f6; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
