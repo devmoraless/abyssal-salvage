@@ -6,7 +6,7 @@
 - Why: Parallel work without touching the main checkout
 - Failing: No validation run yet
 - Commands: `lune run tests loader`
-- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/1; run .uak/bin/smoke
+- Next: Humano: Auto-merge not explicitly authorized
 
 ## History
 - 1795827203 | CLAIMED | devmoraless-1 | claim; next: `rokit init`, add the six tools, then write `src/shared/Loader/init.luau` against `tests/loader.spec.luau` | Harness: unknown | Model: unknown
@@ -14,3 +14,4 @@
 - 1795828832 | REVIEW | david-r | review; approve; SHA 96a19803f67faa502d4553853c4deb9966e04662; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
 - 1795829148 | REVIEW | devmoraless-1 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/1; evidence: lune run tests loader exit 0 (8 passed); full smoke selene+stylua+lune+rojo exit 0 (Product-Result PASS); changes since approval: .gitattributes LF rule, Remotes/Theme line endings only, smoke mkdir build · red at 0cddc7f: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
 - 1795829203 | REVIEW | david-r | review; approve; SHA 459acb884301c582797346885e6c5401ca334ff6; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1795829692 | REVIEW | devmoraless-1 | merge rechazado; Auto-merge not explicitly authorized | Harness: unknown | Model: unknown
