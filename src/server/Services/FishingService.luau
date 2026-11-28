@@ -206,6 +206,11 @@ local function onSubmitExtraction(player: Player)
 		return
 	end
 	local infinite = hasPass(player, "InfiniteStorage")
+	-- hasPass may yield: if the player left meanwhile, PlayerRemoving already cleared the session and the strikes, so
+	-- an extract now would be refused as "no_bite" and leave a strike behind for a player who is gone.
+	if player.Parent == nil then
+		return
+	end
 	local result = machine:extract(player.UserId)
 	if not result.ok then
 		handleRefusal(player, "extraction", result)

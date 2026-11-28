@@ -3,6 +3,7 @@
 -- roll and the id generator are injected, so Lune tests it without Studio. FishingService wires it to remotes.
 --
 --   idle -> cast -> waiting -> bite -> extract -> idle        (one session per player)
+--   cancel from waiting -> idle; cancel from bite -> idle plus a recast cooldown
 --
 -- The client decides nothing: it asks to cast at a point and asks to extract. The server checks distance, zone against
 -- harpoon, the session, and the time since the bite; it rolls the catch at the bite and keeps it. The client only ever
@@ -43,6 +44,9 @@ Fishing.STRIKE_LIMIT = 8
 Fishing.STRIKE_WINDOW_SECONDS = 120
 -- TO VALIDATE: the GDD only says "a random interval".
 Fishing.BITE_DELAY_SECONDS = { min = 3, max = 9 }
+-- TO VALIDATE: seconds before a new cast is accepted after cancelling a bite. The catch is rolled at the bite, so
+-- without this a client could throw bites away for free until the difficulty (or the radar species) looked good.
+Fishing.CANCEL_COOLDOWN_SECONDS = 5
 -- Budgets per player and remote (RateLimit). Over budget the call is dropped.
 Fishing.RATE_LIMITS = {
 	RequestCast = { calls = 4, window = 10 },
@@ -58,13 +62,14 @@ export type Machine = typeof(setmetatable(
 		_deps: Deps,
 		_sessions: { [any]: any },
 		_strikes: { [any]: { number } }, -- per player: the clock times of recent strikes
+		_cooldowns: { [any]: number }, -- per player: the clock time from which a cast is accepted again
 		_nextSession: number,
 	},
 	Fishing
 ))
 
 function Fishing.new(deps: Deps): Machine
-	return setmetatable({ _deps = deps, _sessions = {}, _strikes = {}, _nextSession = 0 }, Fishing)
+	return setmetatable({ _deps = deps, _sessions = {}, _strikes = {}, _cooldowns = {}, _nextSession = 0 }, Fishing)
 end
 
 local function isFinite(value: any): boolean
@@ -148,6 +153,20 @@ function Fishing.strikes(self: Machine, key: any): number
 	return #recentStrikes(self, key)
 end
 
+-- Seconds left before the player may cast again after cancelling a bite; 0 when there is no cooldown.
+function Fishing.cooldown(self: Machine, key: any): number
+	local castAgainAt = self._cooldowns[key]
+	if castAgainAt == nil then
+		return 0
+	end
+	local left = castAgainAt - self._deps.clock()
+	if left <= 0 then
+		self._cooldowns[key] = nil
+		return 0
+	end
+	return left
+end
+
 -- For a check the machine cannot make itself (for example the remote argument was not a Vector3): count the strike.
 function Fishing.flag(self: Machine, key: any, reason: string): any
 	return refuse(self, key, reason, true)
@@ -157,6 +176,11 @@ end
 function Fishing.cast(self: Machine, key: any, request: CastRequest): any
 	if self._sessions[key] ~= nil then
 		return refuse(self, key, "busy", false)
+	end
+	-- Not a strike: an honest client that cancelled a bite and casts again too soon lands here.
+	local cooldown = Fishing.cooldown(self, key)
+	if cooldown > 0 then
+		return { ok = false, reason = "cooldown", retryAfter = cooldown }
 	end
 	if type(request) ~= "table" or not isPoint(request.origin) or not isPoint(request.point) then
 		return refuse(self, key, "invalid_point", true)
@@ -244,18 +268,25 @@ function Fishing.extract(self: Machine, key: any): any
 end
 
 -- The player gave up (or the game asked to stop): drop the session. True when there was one.
+-- Giving up a bite throws a rolled catch away, so the next cast waits CANCEL_COOLDOWN_SECONDS; giving up while only
+-- waiting costs nothing, because nothing was rolled yet.
 function Fishing.cancel(self: Machine, key: any): boolean
-	if self._sessions[key] == nil then
+	local session = self._sessions[key]
+	if session == nil then
 		return false
 	end
 	self._sessions[key] = nil
+	if session.state == "bite" then
+		self._cooldowns[key] = self._deps.clock() + Fishing.CANCEL_COOLDOWN_SECONDS
+	end
 	return true
 end
 
--- PlayerRemoving: forget the session and the strikes.
+-- PlayerRemoving: forget the session, the strikes and the cooldown.
 function Fishing.leave(self: Machine, key: any)
 	self._sessions[key] = nil
 	self._strikes[key] = nil
+	self._cooldowns[key] = nil
 end
 
 return Fishing
