@@ -2,3 +2,4 @@
 .githooks/** text=auto eol=lf
 *.sh text=auto eol=lf
 *.cmd text eol=crlf
+*.luau text eol=lf

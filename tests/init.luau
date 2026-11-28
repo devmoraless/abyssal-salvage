@@ -8,7 +8,7 @@ local failed, passed = 0, 0
 for _, file in fs.readDir("tests") do
 	local name = string.match(file, "^(.+)%.spec%.luau$")
 	if name and (only == nil or only == name) then
-		local cases = require("./" .. name .. ".spec")
+		local cases = require("@self/" .. name .. ".spec")
 		for caseName, fn in cases do
 			local ok, err = pcall(fn)
 			if ok then
