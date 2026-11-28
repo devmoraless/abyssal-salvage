@@ -619,3 +619,78 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Tests:** creates_the_remote_once, refuses_an_undeclared_name, shares_one_remotes_folder
 - **Verify:** `lune run tests net`
 - **Next step:** write `tests/net.spec.luau`, then move `getEvent` out of both services
+
+## AS-034 · Fishable water all around the rig
+
+- **Type:** feature
+- **Priority:** P0
+- **Estimate:** 45 min
+- **Rubric / Spec:** spec §Fishing · played in Studio on 2026-11-28 (AS-008)
+- **Depends on:** None
+- **Uses contract:** AS-007, AS-008, AS-023
+- **Paths:** src/shared/MapLayout/, tests/maplayout.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - The Reef zone (`Arrecife`) covers all the water a player can reach by casting from the deck or the dock: in front of the dock, at both sides of the platform and behind it. Today the Reef starts 10 studs beyond the deck edge and is only 300 studs wide, so the sea right next to the platform, which looks fishable, belongs to no zone, and the server refuses the cast without a word
+  - Every water point within a cast (65 studs) of any standing point on the deck or the dock lies inside some fishing zone
+  - The zones still never overlap or touch each other, the Twilight and Abyss belts are unchanged, and the Reef is still the zone nearest the rig
+- **Tests:** every_water_point_within_a_cast_of_the_deck_or_the_dock_is_in_a_zone, the_reef_surrounds_the_platform, zones_still_never_overlap_or_touch
+- **Verify:** `lune run tests maplayout`
+- **Next step:** add the coverage test (a grid of water points within 65 studs of the deck and the dock), watch it fail, then widen the Reef box in `src/shared/MapLayout/init.luau`
+
+## AS-035 · Tell the player why a cast was refused
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 60 min
+- **Rubric / Spec:** spec §Fishing · played in Studio on 2026-11-28 (AS-008) · plan §Contracts
+- **Depends on:** AS-029, AS-008
+- **Uses contract:** AS-002, AS-007, AS-008
+- **Paths:** src/shared/Remotes.luau, src/shared/Fishing/, src/server/Services/FishingService.luau, src/client/Controllers/FishingController.luau, tests/config.spec.luau, tests/fishing.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - `Remotes.luau` declares a new server-to-client remote, `CastRefused`, with payload `{ reason: string }` (a contract change: tell the tasks that import the file before pushing)
+  - The server fires it for each refusal that is not a flag (`busy`, `zone_locked`, `no_zone`, `inventory_full`); a flagged one (`too_far`, `invalid_point`) is still only counted, never explained to a possible exploiter
+  - The client shows the matching Spanish message at once and returns to idle instead of waiting 14 s; the 14 s timeout stays as a fallback
+  - The set of reasons is closed and tested: an unknown reason shows a generic message
+  - Reviewed by `security-reviewer` (it adds a remote)
+- **Tests:** cast_refused_is_declared_server_to_client, every_non_flag_refusal_has_a_reason_the_client_can_show, flagged_refusals_are_not_explained
+- **Verify:** `lune run tests config && lune run tests fishing`
+- **Next step:** write the three tests, then the remote, the server fire and the client messages
+
+## AS-036 · The HUD shows the real coins and harpoon
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 45 min
+- **Rubric / Spec:** AS-004 open item · AS-008 open item (the visor bonus needs the harpoon level)
+- **Depends on:** AS-033
+- **Uses contract:** AS-002, AS-004, AS-005, AS-033
+- **Paths:** src/shared/Profile/, src/server/Services/DataService.luau, tests/profile.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - Pure `Profile.uiFields(profile)` returns exactly the fields the UI shows (`coins`, `harpoonLevel`), no more: nothing else of the profile is ever sent to the client
+  - `DataService` fires `ProfileUpdated` with them to the player once their profile loads, and exposes `DataService.push(player)` for the services that change coins or the harpoon (AS-012) to call afterwards
+  - With it the HUD stops showing `$ 0` and `Arpón Nv 1`, and the fishing client gets the harpoon level, so the visor bonus works
+  - Reviewed by `security-reviewer` (data leaves the server)
+- **Tests:** ui_fields_are_only_coins_and_harpoon_level, ui_fields_never_expose_the_inventory_or_the_purchases, ui_fields_survive_a_profile_with_bad_values
+- **Verify:** `lune run tests profile`
+- **Next step:** write the three tests, then `Profile.uiFields` and the push in `DataService`
+
+## AS-037 · Fishing client: the loose ends from the review of AS-008
+
+- **Type:** feature
+- **Priority:** P2
+- **Estimate:** 45 min
+- **Rubric / Spec:** review of AS-008 (PR #13)
+- **Depends on:** AS-008
+- **Uses contract:** AS-007, AS-008
+- **Paths:** src/client/Controllers/FishingController.luau, src/shared/Minigame/, tests/minigame.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - After sending `SubmitExtraction`, if no `CatchRevealed` arrives before the timeout the client sends `CancelFishing`, so the server session does not linger until the next cast
+  - The cast cooldown is at least the server's window divided by its budget (10 s / 4 casts = 2.5 s), so an honest player who casts and cancels repeatedly can never trip the rate limit; the number is derived from `Fishing.RATE_LIMITS`, not typed
+  - The Space bar holds the bar even though Roblox's jump binding may mark it as processed (bind it at a higher priority during the tension); touch is tested on a real phone or the device emulator
+- **Tests:** the_cast_cooldown_respects_the_servers_rate_limit
+- **Verify:** `lune run tests minigame`
+- **Next step:** write the cooldown test against `Fishing.RATE_LIMITS`, then fix the three items in the controller
