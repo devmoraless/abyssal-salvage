@@ -289,4 +289,96 @@ function Fishing.leave(self: Machine, key: any)
 	self._cooldowns[key] = nil
 end
 
+-- Why a cast was refused, for the player (AS-035) ---------------------------------------------------------------
+-- The ONE closed list of every reason a cast can be refused with: each reason `Fishing.cast` returns, plus the flag
+-- FishingService raises itself (`not_a_vector3`). Each one is either explained to the player or flagged:
+--   explained = true   an honest player can land here; the server sends CastRefused { reason } and the client shows
+--                      `message` (player-visible text is Spanish).
+--   explained = false  only a modified client lands here; it counts a strike and NOTHING is sent, so probing the
+--                      server's checks tells an exploiter nothing. No message exists for it.
+-- `bite = true`: the server may be counting the cooldown of a cancelled bite, so the client waits it out.
+-- A reason added to `Fishing.cast` without a row here fails tests/fishing.spec (the_set_of_cast_refusal_reasons_is_closed)
+-- and, until then, is not sent (castRefusalPayload) and shows the generic message (castRefusalMessage).
+export type CastRefusal = { explained: boolean, message: string?, bite: boolean? }
+Fishing.CAST_REFUSALS = {
+	busy = {
+		explained = true,
+		bite = true,
+		message = "Tu lanzamiento anterior seguía en curso. Espera unos segundos y vuelve a lanzar.",
+	},
+	cooldown = {
+		explained = true,
+		bite = true,
+		message = "Soltaste una picada hace un momento. Espera unos segundos y vuelve a lanzar.",
+	},
+	no_zone = { explained = true, message = "Ahí no hay zona de pesca. Lanza al agua de una zona de pesca." },
+	zone_locked = {
+		explained = true,
+		message = "Esa zona necesita un arpón mejor. Mejora tu arpón para pescar ahí.",
+	},
+	inventory_full = { explained = true, message = "Tu inventario está lleno. Vende capturas para seguir pescando." },
+	invalid_point = { explained = false },
+	too_far = { explained = false },
+	not_a_vector3 = { explained = false },
+} :: { [string]: CastRefusal }
+-- Shown for any reason the client does not know (the reason is untrusted text from the network: never displayed).
+Fishing.CAST_REFUSAL_FALLBACK = "No se pudo lanzar. Inténtalo de nuevo."
+-- Added to CANCEL_COOLDOWN_SECONDS on the client: the server starts its cooldown when the cancel ARRIVES.
+Fishing.CLIENT_RECAST_MARGIN_SECONDS = 0.5
+
+-- rawget on purpose: a reason such as "__index" must never reach a metatable, now or later.
+local function castRefusal(reason: any): CastRefusal?
+	if type(reason) ~= "string" then
+		return nil
+	end
+	return rawget(Fishing.CAST_REFUSALS :: any, reason)
+end
+
+-- Server: what to send with CastRefused for a result of `cast` (or `flag`), or nil to send nothing. Nothing is sent
+-- for a result that counted a strike, whatever its reason, nor for a reason that is not explained in the list. The
+-- payload is a new table with the reason only: `retryAfter`, `strikes` and the rest never leave the server.
+function Fishing.castRefusalPayload(result: any): { reason: string }?
+	if type(result) ~= "table" or result.ok ~= false or result.suspicious == true then
+		return nil
+	end
+	local refusal = castRefusal(result.reason)
+	if refusal == nil or refusal.explained ~= true then
+		return nil
+	end
+	return { reason = result.reason }
+end
+
+-- Client: the text to show for a CastRefused reason. Anything unknown, flagged or not a string: the generic text.
+function Fishing.castRefusalMessage(reason: any): string
+	local refusal = castRefusal(reason)
+	if refusal == nil or refusal.explained ~= true or type(refusal.message) ~= "string" then
+		return Fishing.CAST_REFUSAL_FALLBACK
+	end
+	return refusal.message :: string
+end
+
+local function biteCooldown(base: number): number
+	return math.max(base, Fishing.CANCEL_COOLDOWN_SECONDS + Fishing.CLIENT_RECAST_MARGIN_SECONDS)
+end
+
+-- Client: seconds to wait before the next cast after leaving `phase` (the FishingController's phase) without a
+-- catch. In "tension" and "submitted" the server session is in `bite` (BiteTriggered arrived), so giving it up
+-- starts the server's cooldown: wait that long instead of being refused. Otherwise `base`, the client's own.
+function Fishing.recastCooldownAfter(phase: any, base: number): number
+	if phase == "tension" or phase == "submitted" then
+		return biteCooldown(base)
+	end
+	return base
+end
+
+-- Client: the same after a CastRefused. The server does not say how long is left (the payload is the reason only),
+-- so the whole cooldown is waited.
+function Fishing.recastCooldownAfterRefusal(reason: any, base: number): number
+	local refusal = castRefusal(reason)
+	if refusal ~= nil and refusal.explained == true and refusal.bite == true then
+		return biteCooldown(base)
+	end
+	return base
+end
+
 return Fishing
