@@ -2,10 +2,11 @@
 -- Server podium and titles (spec.md, Status; GDD section 2.B). Pure: the clock is passed in, nothing here touches the
 -- engine or Theme, so Lune tests it and LeaderboardService only moves Instances and fires the remote.
 --
---   local board = Leaderboard.new({ clock = os.clock })
+--   local board = Leaderboard.new({ clock = os.clock, species = CreaturesConfig.byId })
 --   board:join(key, name)            -- a player arrived (key: their UserId). Joining again renames them
---   board:report(key, catch)  -> boolean   -- true when it is that player's new heaviest catch
---   board:leave(key)                 -- forgets everything about that player
+--   board:refresh(key, profile) -> boolean -- reads the live profile; true when their heaviest record is a new best
+--   board:report(key, catch)  -> boolean   -- the same for one catch told by a caller; checked against `species`
+--   board:leave(key)                 -- forgets everything about that player (calling it twice is harmless)
 --   board:top()               -> { Row }   -- the heaviest catches, heaviest first, TOP_SIZE rows at most (a copy)
 --   board:snapshot()          -> { top }   -- the LeaderboardUpdated payload, for a client that has just joined
 --   board:titleOf(key)        -> string?   -- the title over that player's avatar; nil when they are not here
@@ -19,6 +20,9 @@
 --   * On a tie the catch that was there first stays ahead.
 --   * At most one broadcast per MIN_INTERVAL_SECONDS. A change inside the window is not lost: flush() returns it once
 --     the window is over, and waitSeconds() says when. A change that was undone before going out is not sent.
+--   * Two ways in, one result: refresh() (the profile, trusted: the server wrote it) and report() (a caller's catch,
+--     checked against the species table). Both only ever raise a player's best, so the same catch arriving through
+--     both is one row and one broadcast.
 
 export type Clock = () -> number
 -- What the board keeps of a catch. `mutationId` is nil when it is not known (a record whose fish was sold).
@@ -27,7 +31,15 @@ export type Catch = { speciesId: string, kg: number, mutationId: string? }
 export type Row = { name: string, speciesId: string, kg: number, mutationId: string? }
 export type Payload = { top: { Row } }
 export type Threshold = { minKg: number, title: string }
-export type Options = { clock: Clock, thresholds: { Threshold }?, size: number?, minInterval: number? }
+-- The weight range of each species (CreaturesConfig.byId fits). Without it report() checks only the shape.
+export type SpeciesRanges = { [string]: { minKg: number, maxKg: number } }
+export type Options = {
+	clock: Clock,
+	thresholds: { Threshold }?,
+	size: number?,
+	minInterval: number?,
+	species: SpeciesRanges?,
+}
 
 type Entry = { name: string, order: number, best: Catch? }
 
@@ -41,6 +53,7 @@ export type Board = typeof(setmetatable(
 		_size: number,
 		_interval: number,
 		_entries: { [any]: Entry },
+		_species: SpeciesRanges?,
 		_counter: number,
 		_sent: { Row },
 		_sentAt: number?,
@@ -101,12 +114,11 @@ function Leaderboard.title(kg: any, thresholds: { Threshold }?): string
 	return if chosen then chosen.title else ""
 end
 
--- The heaviest catch a stored profile remembers (`records`: speciesId -> kg), to put a player on the board when they
--- join. The mutation is read from the inventory when the record fish is still there; otherwise it is left unknown.
--- Returns nil for a profile without a usable record. Never errors on a damaged profile.
-function Leaderboard.bestFromProfile(profile: any): Catch?
+-- The heaviest usable entry of `profile.records` (speciesId -> kg). (nil, 0) when there is none. On a tie, the
+-- species whose id sorts first, so the answer never depends on the order of the table.
+local function heaviestRecord(profile: any): (string?, number)
 	if type(profile) ~= "table" or type(profile.records) ~= "table" then
-		return nil
+		return nil, 0
 	end
 	local speciesId: string?, kg = nil, 0
 	for id, value in profile.records do
@@ -116,24 +128,36 @@ function Leaderboard.bestFromProfile(profile: any): Catch?
 			end
 		end
 	end
+	return speciesId, kg
+end
+
+-- The mutation of the fish that set a record, if that fish is still in the inventory; nil when it is not known.
+local function mutationOf(profile: any, speciesId: string, kg: number): string?
+	if type(profile.inventory) ~= "table" then
+		return nil
+	end
+	for _, fish in profile.inventory do
+		if
+			type(fish) == "table"
+			and fish.speciesId == speciesId
+			and fish.kg == kg
+			and type(fish.mutationId) == "string"
+		then
+			return fish.mutationId
+		end
+	end
+	return nil
+end
+
+-- The heaviest catch a stored profile remembers (`records`: speciesId -> kg), to put a player on the board when they
+-- join. The mutation is read from the inventory when the record fish is still there; otherwise it is left unknown.
+-- Returns nil for a profile without a usable record. Never errors on a damaged profile.
+function Leaderboard.bestFromProfile(profile: any): Catch?
+	local speciesId, kg = heaviestRecord(profile)
 	if speciesId == nil then
 		return nil
 	end
-	local mutationId: string? = nil
-	if type(profile.inventory) == "table" then
-		for _, fish in profile.inventory do
-			if
-				type(fish) == "table"
-				and fish.speciesId == speciesId
-				and fish.kg == kg
-				and type(fish.mutationId) == "string"
-			then
-				mutationId = fish.mutationId
-				break
-			end
-		end
-	end
-	return { speciesId = speciesId, kg = kg, mutationId = mutationId }
+	return { speciesId = speciesId, kg = kg, mutationId = mutationOf(profile, speciesId, kg) }
 end
 
 -- One line of the board as plain text: "1. Ana · Void Dragon (Colossal) · 4100.5 kg". `names` carries the display
@@ -158,6 +182,7 @@ function Leaderboard.new(opts: Options): Board
 		_thresholds = opts.thresholds or Leaderboard.TITLE_THRESHOLDS,
 		_size = size,
 		_interval = interval,
+		_species = opts.species,
 		_entries = {} :: { [any]: Entry },
 		_counter = 0,
 		_sent = {} :: { Row }, -- what the clients were last told
@@ -213,9 +238,22 @@ function Leaderboard.leave(self: Board, key: any)
 	end
 end
 
--- A catch of the player `key`. True when it becomes their heaviest (their row and maybe their title changed); false
--- for a lighter or equal one, for a player who is not here, and for anything that is not a catch with a species and
--- a positive finite weight. Only speciesId, kg and mutationId are copied: the rest of a FishInstance stays private.
+-- Puts a catch on the player's row when it is heavier than what the row holds.
+local function accept(self: Board, entry: Entry, speciesId: string, kg: number, mutationId: string?): boolean
+	if entry.best ~= nil and kg <= entry.best.kg then
+		return false
+	end
+	self._counter += 1
+	entry.order = self._counter
+	entry.best = { speciesId = speciesId, kg = kg, mutationId = mutationId }
+	return true
+end
+
+-- A catch of the player `key`, told by a caller. True when it becomes their heaviest (their row and maybe their title
+-- changed); false for a lighter or equal one, for a player who is not here, and for anything that is not a catch with
+-- a species and a positive finite weight. A board that was given the species table also refuses a species that is
+-- not in it and a weight outside that species' [minKg, maxKg]: Rng rolls a weight inside that range and nothing
+-- multiplies it afterwards. Only speciesId, kg and mutationId are copied: the rest of a FishInstance stays private.
 function Leaderboard.report(self: Board, key: any, catch: any): boolean
 	local entry = if key ~= nil then self._entries[key] else nil
 	if entry == nil or type(catch) ~= "table" then
@@ -228,13 +266,33 @@ function Leaderboard.report(self: Board, key: any, catch: any): boolean
 	if mutationId ~= nil and type(mutationId) ~= "string" then
 		return false
 	end
-	if entry.best ~= nil and kg <= entry.best.kg then
+	local known = self._species
+	if known ~= nil then
+		local species = known[speciesId]
+		if species == nil or kg < species.minKg or kg > species.maxKg then
+			return false
+		end
+	end
+	return accept(self, entry, speciesId, kg, mutationId)
+end
+
+-- Reads the player's live profile and puts their heaviest record on their row if it beats what the row holds. True
+-- when the row (and maybe the title) changed. Cheap when nothing did: it walks `records` (one number per species)
+-- and looks into the inventory, for the mutation, only when there is a new best. A sale changes nothing here: the
+-- record stays in the profile and the row keeps the mutation it already has. A catch that report() already put on
+-- the row is not a change either, so the two routes never produce two rows or two broadcasts.
+-- The profile is written by the server (Profile.addCatch, from the RNG), so a stored record is never refused, even
+-- one that today's species table would refuse through report() (a balance change, a removed species).
+function Leaderboard.refresh(self: Board, key: any, profile: any): boolean
+	local entry = if key ~= nil then self._entries[key] else nil
+	if entry == nil then
 		return false
 	end
-	self._counter += 1
-	entry.order = self._counter
-	entry.best = { speciesId = speciesId, kg = kg, mutationId = mutationId }
-	return true
+	local speciesId, kg = heaviestRecord(profile)
+	if speciesId == nil or (entry.best ~= nil and kg <= entry.best.kg) then
+		return false
+	end
+	return accept(self, entry, speciesId, kg, mutationOf(profile, speciesId, kg))
 end
 
 function Leaderboard.top(self: Board): { Row }

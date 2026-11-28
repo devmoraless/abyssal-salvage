@@ -1,6 +1,8 @@
 --!strict
 local Leaderboard = require("../src/shared/Leaderboard")
 local Remotes = require("../src/shared/Remotes")
+local Profile = require("../src/shared/Profile")
+local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
 
 local function catch(speciesId: string, kg: number, mutationId: string?): any
 	return { speciesId = speciesId, kg = kg, mutationId = mutationId }
@@ -31,6 +33,23 @@ local function weights(top: { any }): string
 		table.insert(out, tostring(row.kg))
 	end
 	return table.concat(out, ",")
+end
+
+-- A board that knows the real species table, as LeaderboardService builds it.
+local function strictBoard(): (any, { now: number })
+	local time = { now = 1000 }
+	local board = Leaderboard.new({
+		clock = function()
+			return time.now
+		end,
+		species = CreaturesConfig.byId,
+	})
+	return board, time
+end
+
+-- A whole FishInstance, as Profile.addCatch stores it.
+local function stored(id: string, speciesId: string, kg: number, mutationId: string): any
+	return { id = id, speciesId = speciesId, kg = kg, mutationId = mutationId, value = 10, caughtAt = 1000 }
 end
 
 return {
@@ -291,6 +310,30 @@ return {
 		for _, r in board:top() do
 			assert(type(r.name) == "string" and r.name ~= "", "every row has a printable name")
 		end
+
+		-- (re-review) A board that knows the species table refuses what the game cannot produce: a species that is not
+		-- in CreaturesConfig, and a weight outside that species' range (Rng rolls inside it; nothing multiplies a weight).
+		local strict = strictBoard()
+		strict:join(1, "Ana")
+		assert(strict:report(1, { speciesId = "NoSuchFish", kg = 1e300 }) == false, "an unknown species was accepted")
+		assert(strict:report(1, catch("NoSuchFish", 50, "Normal")) == false, "an unknown species with a sane weight")
+		assert(strict:report(1, catch("VoidDragon", 1e300, "Normal")) == false, "a weight far over the species range")
+		local dragon = CreaturesConfig.byId.VoidDragon
+		assert(strict:report(1, catch("VoidDragon", dragon.maxKg + 0.01, "Colossal")) == false, "just over the maximum")
+		assert(strict:report(1, catch("VoidDragon", dragon.minKg - 0.01, "Normal")) == false, "just under the minimum")
+		assert(strict:report(1, catch("NeonRay", 900, "Normal")) == false, "a ray cannot weigh 900 kg")
+		assert(#strict:top() == 0 and strict:heaviestKg(1) == 0, "nothing reached the strict board")
+		-- Every weight the RNG can roll is accepted, both ends included, for every species.
+		for _, species in CreaturesConfig.list do
+			local each = strictBoard()
+			each:join(1, "Ana")
+			assert(each:report(1, catch(species.id, species.minKg, "Normal")) == true, species.id .. " at its minimum")
+			assert(
+				each:report(1, catch(species.id, species.maxKg, "Colossal")) == true,
+				species.id .. " at its maximum"
+			)
+			assert(each:top()[1].kg == species.maxKg)
+		end
 	end,
 
 	seed_comes_from_the_profile_records = function()
@@ -385,5 +428,146 @@ return {
 		assert(Leaderboard.RICH_TEXT == false, "labels that show these strings must keep RichText off")
 		assert(Leaderboard.TEXT.header == "Mayores capturas del servidor", "the header is in Spanish")
 		assert(Leaderboard.TEXT.empty == "Aún no hay capturas", "and so is the empty board")
+	end,
+
+	-- The reviewer's reproduction: a catch stored with the real Profile.addCatch is picked up from the live profile.
+	a_catch_stored_in_the_profile_reaches_the_board = function()
+		local board = strictBoard()
+		local profile = Profile.default()
+		board:join(1, "Ana")
+		assert(board:refresh(1, profile) == false, "a new profile has nothing to show")
+		assert(#board:top() == 0 and board:titleOf(1) == "Novato del Muelle")
+		local added = Profile.addCatch(profile, stored("f1", "VoidDragon", 2500, "Corrupt"))
+		assert(added.ok == true, "the profile took the catch")
+		assert(#board:top() == 0, "the board has not looked at the profile yet")
+		assert(board:refresh(1, profile) == true, "the refresh sees the new record")
+		local row = board:top()[1]
+		assert(
+			row ~= nil and row.name == "Ana" and row.speciesId == "VoidDragon" and row.kg == 2500,
+			"the row is there"
+		)
+		assert(row.mutationId == "Corrupt", "with its mutation: the fish is in the inventory")
+		assert(board:titleOf(1) == "Señor del Vacío", "and the title follows: " .. tostring(board:titleOf(1)))
+		local payload = board:flush()
+		assert(payload ~= nil and payload.top[1].kg == 2500, "the change goes out")
+		-- Nothing new in the profile: the next ticks do nothing and send nothing.
+		for _ = 1, 3 do
+			assert(board:refresh(1, profile) == false, "an unchanged profile is not a change")
+		end
+		assert(board:waitSeconds() == nil and board:flush() == nil)
+		-- A heavier catch of another species takes the row.
+		assert(Profile.addCatch(profile, stored("f2", "VoidDragon", 6000, "Colossal")).ok)
+		assert(board:refresh(1, profile) == true)
+		assert(board:top()[1].kg == 6000 and board:top()[1].mutationId == "Colossal" and #board:top() == 1)
+	end,
+
+	a_lighter_catch_in_the_profile_changes_nothing = function()
+		local board, time = strictBoard()
+		local profile = Profile.default()
+		board:join(1, "Ana")
+		assert(Profile.addCatch(profile, stored("f1", "SpectralSquid", 300, "Normal")).ok)
+		assert(board:refresh(1, profile) == true and board:titleOf(1) == "Buzo Veterano")
+		assert(board:flush() ~= nil)
+		time.now += 5
+		-- A lighter fish of the same species, and a first (record) catch of a lighter species.
+		assert(Profile.addCatch(profile, stored("f2", "SpectralSquid", 200, "Colossal")).ok)
+		local second = Profile.addCatch(profile, stored("f3", "LanternFish", 12, "Corrupt"))
+		assert(second.ok and second.isRecord == true, "a record for its species, not for the player")
+		assert(board:refresh(1, profile) == false, "neither is the player's heaviest")
+		local row = board:top()[1]
+		assert(row.speciesId == "SpectralSquid" and row.kg == 300 and row.mutationId == "Normal", "the row is the same")
+		assert(board:titleOf(1) == "Buzo Veterano" and board:waitSeconds() == nil and board:flush() == nil)
+	end,
+
+	selling_the_record_fish_keeps_the_row = function()
+		local board, time = strictBoard()
+		local profile = Profile.default()
+		board:join(1, "Ana")
+		assert(Profile.addCatch(profile, stored("f1", "CrystalLeviathan", 1200, "Bioluminescent")).ok)
+		assert(board:refresh(1, profile) == true)
+		assert(board:flush() ~= nil)
+		time.now += 5
+		-- Selling takes the fish out of the inventory; the record stays in the profile.
+		table.clear(profile.inventory)
+		assert(profile.records.CrystalLeviathan == 1200, "records survive a sale")
+		assert(board:refresh(1, profile) == false, "a sale is not a change for the board")
+		local row = board:top()[1]
+		assert(row ~= nil and row.kg == 1200, "the row is still there")
+		assert(row.mutationId == "Bioluminescent", "and keeps the mutation it was caught with during this session")
+		assert(board:titleOf(1) == "Cazador Abisal" and board:flush() == nil, "nothing is sent")
+		-- After a rejoin the row comes back from the record alone: the weight is known, the mutation is not.
+		board:leave(1)
+		board:join(1, "Ana")
+		assert(board:refresh(1, profile) == true)
+		row = board:top()[1]
+		assert(
+			row.speciesId == "CrystalLeviathan" and row.kg == 1200 and row.mutationId == nil,
+			"unknown, not invented"
+		)
+	end,
+
+	a_reported_catch_seen_again_by_the_refresh_is_not_sent_twice = function()
+		-- report() first (an event-driven caller), then the timer reads the same catch from the profile.
+		local board, time = strictBoard()
+		local profile = Profile.default()
+		board:join(1, "Ana")
+		local fish = stored("f1", "ChronosAnomaly", 2100, "Corrupt")
+		assert(Profile.addCatch(profile, fish).ok)
+		assert(board:report(1, fish) == true)
+		assert(board:flush() ~= nil, "one broadcast")
+		time.now += 5
+		assert(board:refresh(1, profile) == false, "the refresh finds what report already said")
+		assert(#board:top() == 1 and board:waitSeconds() == nil and board:flush() == nil, "no second row or broadcast")
+		-- The other order: the timer first, then a late report of the same fish.
+		local fish2 = stored("f2", "VoidDragon", 5000, "Colossal")
+		assert(Profile.addCatch(profile, fish2).ok)
+		assert(board:refresh(1, profile) == true)
+		assert(board:flush() ~= nil)
+		time.now += 5
+		assert(board:report(1, fish2) == false, "the same catch again is not a new best")
+		assert(#board:top() == 1 and board:top()[1].kg == 5000 and board:flush() == nil)
+	end,
+
+	refresh_ignores_players_who_are_not_here = function()
+		local board = strictBoard()
+		local profile = Profile.default()
+		assert(Profile.addCatch(profile, stored("f1", "VoidDragon", 3000, "Normal")).ok)
+		assert(board:refresh(1, profile) == false, "never joined")
+		board:join(1, "Ana")
+		assert(board:refresh(1, nil) == false, "the profile is not loaded")
+		assert(board:refresh(1, 5 :: any) == false and board:refresh(1, {}) == false, "not a profile")
+		assert(board:refresh(nil, profile) == false, "no player")
+		assert(board:refresh(1, profile) == true)
+		board:leave(1)
+		board:leave(1) -- leaving twice is harmless
+		assert(board:refresh(1, profile) == false, "a tick that lands after the leave does not bring them back")
+		assert(#board:top() == 0 and board:titleOf(1) == nil)
+	end,
+
+	a_stored_record_is_never_refused = function()
+		-- The profile is written by the server (Profile.addCatch, from the RNG): its records are trusted even when
+		-- today's species table would refuse the same catch through report(), as after a balance change.
+		local time = { now = 0 }
+		local narrow = Leaderboard.new({
+			clock = function()
+				return time.now
+			end,
+			species = { NeonRay = { minKg = 16, maxKg = 30 } },
+		})
+		local profile = Profile.default()
+		assert(Profile.addCatch(profile, stored("f1", "NeonRay", 68, "Normal")).ok) -- legal when it was caught
+		assert(Profile.addCatch(profile, stored("f2", "SunkenRelic", 50, "Normal")).ok) -- a species since removed
+		narrow:join(1, "Ana")
+		assert(narrow:report(1, stored("f1", "NeonRay", 68, "Normal")) == false, "report() uses today's range")
+		assert(narrow:refresh(1, profile) == true, "the stored record is shown")
+		assert(narrow:top()[1].kg == 68 and narrow:top()[1].speciesId == "NeonRay")
+		-- And with the real config every catch the RNG can produce survives a store and a refresh.
+		for _, species in CreaturesConfig.list do
+			local board = strictBoard()
+			local each = Profile.default()
+			board:join(1, "Ana")
+			assert(Profile.addCatch(each, stored("x", species.id, species.maxKg, "Colossal")).ok)
+			assert(board:refresh(1, each) == true and board:top()[1].kg == species.maxKg, species.id)
+		end
 	end,
 }
