@@ -58,4 +58,43 @@ function Cast.zoneName(layout: any, tier: number): string?
 	return nil
 end
 
+-- The cast cooldown (AS-037) ----------------------------------------------------------------------------------------
+-- The remotes FishingController sends at most ONCE per cast: the cast itself, one extraction when the minigame fills,
+-- and one cancel when it leaves the cast without a catch (the player, a refusal or a timeout). The cooldown starts when
+-- the cast ENDS, so none of them can come faster than the casts do, and one cooldown covers the three budgets.
+Cast.PER_CAST_REMOTES = { "RequestCast", "SubmitExtraction", "CancelFishing" }
+-- The network may delay one cast more than another, which squeezes them together on the server: this many seconds of
+-- that are absorbed over one full budget (0.25 s per cast with the 4 casts per 10 s of today).
+Cast.RATE_LIMIT_JITTER_SECONDS = 1
+
+-- The least seconds between two calls that a budget of the server's limiter ({ calls, window }) can never drop.
+-- RateLimit is a sliding window that counts the accepted calls and forgets one when it is `window` old or more: with
+-- `calls` hits inside, the next call passes when the OLDEST of them is out, and at a spacing of d that one is
+-- calls * d old. So d >= window / calls is exact, with no fixed-window edge to fall on, and `jitter` is spread over
+-- those `calls` gaps. A budget that is missing or broken gives math.huge: the limiter refuses that remote (it fails
+-- closed), so the client must not send it.
+function Cast.minSpacing(budget: any, jitter: number): number
+	if type(budget) ~= "table" or not isFinite(budget.calls) or not isFinite(budget.window) then
+		return math.huge
+	end
+	if budget.calls < 1 or budget.window <= 0 then
+		return math.huge
+	end
+	local margin = if isFinite(jitter) and jitter > 0 then jitter else 0
+	return (budget.window + margin) / budget.calls
+end
+
+-- Seconds the client waits after a cast ends before it sends the next one, from the server's own table
+-- (Fishing.RATE_LIMITS, passed in so this module requires nothing): the largest spacing among the per-cast remotes.
+function Cast.cooldownSeconds(limits: any): number
+	if type(limits) ~= "table" then
+		return math.huge
+	end
+	local cooldown = 0
+	for _, remote in Cast.PER_CAST_REMOTES do
+		cooldown = math.max(cooldown, Cast.minSpacing(rawget(limits, remote), Cast.RATE_LIMIT_JITTER_SECONDS))
+	end
+	return cooldown
+end
+
 return Cast
