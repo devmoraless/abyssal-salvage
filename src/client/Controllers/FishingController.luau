@@ -23,6 +23,7 @@ local EquipmentConfig = require(Shared:WaitForChild("Config"):WaitForChild("Equi
 local ui = script.Parent.Parent:WaitForChild("ui")
 local MinigameScreen = require(ui:WaitForChild("minigame"))
 local HUD = require(ui:WaitForChild("hud"))
+local HudStrings = require(ui:WaitForChild("hud"):WaitForChild("Strings"))
 
 local WAIT_TIMEOUT_SECONDS = 14 -- the server's bite delay is at most 9 s, plus its retries
 local SUBMIT_TIMEOUT_SECONDS = 8 -- how long to wait for CatchRevealed before giving up
@@ -34,6 +35,8 @@ local TEXT = {
 	tooFar = "Demasiado lejos para lanzar. Acércate al agua.",
 	noZone = "Ahí no hay zona de pesca. Camina por el muelle y lanza al agua de la zona.",
 	noBite = "No hubo picada. Comprueba que estés cerca y que tu arpón abra esa zona.",
+	-- %s: the zone, then the harpoon that opens it, then its level.
+	locked = "No hubo picada. %s se abre con el %s (nivel %d).",
 }
 
 local FishingController = {}
@@ -48,6 +51,7 @@ local cooldownUntil = 0
 local harpoonLevel = 1
 local holds: { [any]: boolean } = {}
 local line: { Instance } = {}
+local castTier: number? = nil -- the DepthTier of the zone of the last cast, to explain a refusal
 
 local function clearLine()
 	for _, instance in line do
@@ -156,6 +160,7 @@ local function tryCast(screenPosition: Vector2)
 		cooldownUntil = os.clock() + CAST_COOLDOWN_SECONDS
 		return
 	end
+	castTier = Cast.zoneTier(MapLayout, result.Position)
 	events.RequestCast:FireServer(result.Position)
 	phase = "waiting"
 	deadline = os.clock() + WAIT_TIMEOUT_SECONDS
@@ -180,10 +185,24 @@ local function onBite(payload: any)
 	MinigameScreen.render(game)
 end
 
+-- Why there was no bite. The server stays silent when it refuses a cast, so name the most likely reason: a zone that needs a
+-- better harpoon (GDD section 3.A). Anything else gets the general hint.
+local function noBiteMessage(): string
+	local tier = castTier
+	if tier ~= nil and tier > 1 then
+		local level = Cast.unlockLevel(EquipmentConfig, tier)
+		local name = Cast.zoneName(MapLayout, tier)
+		if level ~= nil and name ~= nil then
+			return string.format(TEXT.locked, HudStrings.zoneNames[name] or name, HudStrings.harpoonName(level), level)
+		end
+	end
+	return TEXT.noBite
+end
+
 local function onFrame(dt: number)
 	if phase == "waiting" then
 		if os.clock() > deadline then
-			HUD.toast(TEXT.noBite, "warning", 5)
+			HUD.toast(noBiteMessage(), "warning", 6)
 			cancel()
 		end
 	elseif phase == "tension" and game then

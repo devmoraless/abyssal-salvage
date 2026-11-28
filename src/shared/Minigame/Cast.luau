@@ -37,4 +37,25 @@ function Cast.zoneTier(layout: any, point: any): number?
 	return best
 end
 
+-- The lowest harpoon level that opens a fishing zone of `tier` (EquipmentConfig.unlocksZone), or nil when none does.
+-- The server refuses a cast into a locked zone without a word; this lets the client say which harpoon the player needs.
+function Cast.unlockLevel(equipment: any, tier: number): number?
+	for _, harpoon in equipment.harpoons do
+		if harpoon.unlocksZone == tier then
+			return harpoon.level
+		end
+	end
+	return nil
+end
+
+-- The layout's name for the zone of `tier` ("ZonaCrepuscular"), or nil.
+function Cast.zoneName(layout: any, tier: number): string?
+	for _, zone in layout.zones do
+		if zone.tier == tier then
+			return zone.name
+		end
+	end
+	return nil
+end
+
 return Cast

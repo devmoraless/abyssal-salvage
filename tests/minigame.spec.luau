@@ -251,4 +251,30 @@ return {
 			)
 		end
 	end,
+
+	a_locked_zone_names_the_harpoon_that_opens_it = function()
+		-- The server refuses a cast into a zone the harpoon has not unlocked and says nothing. The client therefore tells the
+		-- player which harpoon opens the zone they aimed at (GDD section 3.A: level 2 opens Twilight, level 4 the Abyss).
+		assert(Cast.unlockLevel(EquipmentConfig, 1) == 1, "the Reef is open from the start")
+		assert(Cast.unlockLevel(EquipmentConfig, 2) == 2, "the Titanium Harpoon opens the Twilight belt")
+		assert(Cast.unlockLevel(EquipmentConfig, 3) == 4, "the Quantum Harpoon opens the Abyss")
+		assert(
+			Cast.unlockLevel(EquipmentConfig, 4) == nil and Cast.unlockLevel(EquipmentConfig, 0) == nil,
+			"there is no zone 4 or 0"
+		)
+		assert(
+			Cast.zoneName(MapLayout, 2) == "ZonaCrepuscular" and Cast.zoneName(MapLayout, 3) == "Abismo",
+			"the layout names the zone of a tier"
+		)
+		assert(Cast.zoneName(MapLayout, 9) == nil, "an unknown tier has no name")
+		-- Whatever the zone, the level it names must really unlock that zone for the server's rule.
+		for tier = 1, 3 do
+			local level = Cast.unlockLevel(EquipmentConfig, tier)
+			assert(
+				level ~= nil and Fishing.maxZone(level) >= tier,
+				"level " .. tostring(level) .. " must open zone " .. tier
+			)
+			assert(level == 1 or Fishing.maxZone(level - 1) < tier, "and the level before it must not")
+		end
+	end,
 }
