@@ -4,6 +4,7 @@ local Cast = require("../src/shared/Minigame/Cast")
 local MapLayout = require("../src/shared/MapLayout")
 local Remotes = require("../src/shared/Remotes")
 local Fishing = require("../src/shared/Fishing")
+local RateLimit = require("../src/shared/RateLimit")
 local EquipmentConfig = require("../src/shared/Config/EquipmentConfig")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
 
@@ -38,6 +39,55 @@ local function still(overrides: any?): any
 		opts[k] = v
 	end
 	return Minigame.new(opts)
+end
+
+-- Fires `count` RequestCast calls at the REAL limiter with a fake clock; call i arrives at
+-- offset + (i - 1) * spacing + jitter(i). Returns how many the server would have dropped.
+local function refusedCasts(spacing: number, count: number, offset: number, jitter: ((i: number) -> number)?): number
+	local now = 0
+	local limiter = RateLimit.new(Fishing.RATE_LIMITS, function()
+		return now
+	end)
+	local refused = 0
+	for i = 1, count do
+		now = offset + (i - 1) * spacing + (if jitter then jitter(i) else 0)
+		if not limiter:allow(1, "RequestCast") then
+			refused += 1
+		end
+	end
+	return refused
+end
+
+-- An honest client against the REAL limiter, the way FishingController behaves: it casts, the cast ends `hold(i)`
+-- seconds later, and only then the cooldown starts. Leaving a cast sends at most ONE SubmitExtraction (when `submit`
+-- says so) and at most ONE CancelFishing. Returns the dropped calls per remote.
+local function playCasts(
+	limits: any,
+	cooldown: number,
+	count: number,
+	hold: (i: number) -> number,
+	submit: ((i: number) -> boolean)?
+): { [string]: number }
+	local now = 0
+	local limiter = RateLimit.new(limits, function()
+		return now
+	end)
+	local refused = { RequestCast = 0, SubmitExtraction = 0, CancelFishing = 0 }
+	local function send(remote: string)
+		if not limiter:allow(1, remote) then
+			refused[remote] += 1
+		end
+	end
+	for i = 1, count do
+		send("RequestCast")
+		now += hold(i)
+		if submit and submit(i) then
+			send("SubmitExtraction")
+		end
+		send("CancelFishing")
+		now += cooldown
+	end
+	return refused
 end
 
 return {
@@ -279,5 +329,160 @@ return {
 			)
 			assert(level == 1 or Fishing.maxZone(level - 1) < tier, "and the level before it must not")
 		end
+	end,
+
+	the_cast_cooldown_respects_the_servers_rate_limit = function()
+		-- AS-037: after AS-035 a refused cast is answered in about 0.1 s, so the client's cooldown is the only thing between
+		-- an honest player who keeps clicking a locked zone and the RequestCast rate limit (a dropped cast is silent: the
+		-- player is back to the 14 s wait). The cooldown comes from the server's own table, and here it is proven against
+		-- the server's own limiter.
+		local budget = Fishing.RATE_LIMITS.RequestCast
+		local cooldown = Cast.cooldownSeconds(Fishing.RATE_LIMITS)
+		local jitter = Cast.RATE_LIMIT_JITTER_SECONDS
+		assert(cooldown >= budget.window / budget.calls, "at least the window over the budget, got " .. cooldown)
+		assert(jitter > 0, "there is a margin for the network")
+		assert(
+			near(cooldown, (budget.window + jitter) / budget.calls),
+			"derived from Fishing.RATE_LIMITS: (window + jitter) / calls, got " .. cooldown
+		)
+		assert(cooldown < 4, "and still short enough to play, got " .. cooldown)
+		-- Not typed: another table gives another number.
+		local half = { RequestCast = { calls = 2, window = 10 }, SubmitExtraction = budget, CancelFishing = budget }
+		assert(near(Cast.cooldownSeconds(half), (10 + jitter) / 2), "half the budget, twice the wait")
+
+		-- The property: casts spaced by exactly the cooldown, for many windows and from any start, are never dropped.
+		for _, offset in { 0, 0.05, 1.3, 2.49, 2.5, 7.77, 9.999, 10, 123.456 } do
+			assert(
+				refusedCasts(cooldown, 400, offset) == 0,
+				"a cast every " .. cooldown .. " s from " .. offset .. " s must never be dropped"
+			)
+		end
+		-- With the network delaying some casts and not others (up to the margin), still none: the worst case is a late
+		-- cast followed, a full budget later, by one that is not late at all.
+		for phase = 0, budget.calls do
+			local function worst(i: number): number
+				return if i % (budget.calls + 1) == phase then jitter * 0.99 else 0
+			end
+			assert(refusedCasts(cooldown, 400, 0, worst) == 0, "a late cast then punctual ones, phase " .. phase)
+		end
+		local random = seeded(7)
+		local function noisy(_i: number): number
+			return random:NextNumber() * jitter * 0.99
+		end
+		assert(refusedCasts(cooldown, 2000, 0, noisy) == 0, "random latency inside the margin")
+
+		-- The bug this replaces: the old typed 1.5 s. The fifth cast lands inside the window of the first and is dropped.
+		assert(refusedCasts(1.5, 5, 0) == 1, "1.5 s between casts trips the limit on the fifth cast")
+		assert(refusedCasts(1.6, 400, 0) > 0, "and so does 1.5 s plus the 0.1 s of a refusal")
+	end,
+
+	the_bare_window_over_budget_is_the_edge_of_the_sliding_window = function()
+		-- Why the formula is safe for THIS limiter: it is a sliding window that counts accepted calls and drops a hit once
+		-- it is `window` old or more, so with a spacing of d the call after a full budget arrives calls * d after the
+		-- oldest hit, and passes when calls * d >= window. Exactly window / calls is the edge; the margin is on top of it.
+		local budget = Fishing.RATE_LIMITS.RequestCast
+		local edge = Cast.minSpacing(budget, 0)
+		assert(near(edge, budget.window / budget.calls), "with no margin: window / calls, got " .. edge)
+		assert(refusedCasts(edge, 400, 0) == 0, "exactly on the edge the oldest hit has just left the window")
+		assert(refusedCasts(edge - 0.01, 400, 0) > 0, "a hair under the edge is dropped: the edge is tight")
+		assert(
+			near(Cast.minSpacing(budget, 1), (budget.window + 1) / budget.calls),
+			"the margin is spread over the budget"
+		)
+	end,
+
+	cast_then_cancel_at_the_cooldown_never_trips_any_fishing_limit = function()
+		-- Every cast the client leaves sends one CancelFishing (AS-035: also on every CastRefused and on the submitted
+		-- timeout) and at most one SubmitExtraction, each with its own budget. The cooldown starts when the cast ENDS, so
+		-- none of the three can come faster than the casts do.
+		local limits = Fishing.RATE_LIMITS
+		local cooldown = Cast.cooldownSeconds(limits)
+		for _, name in Cast.PER_CAST_REMOTES do
+			assert(limits[name] ~= nil, name .. " has a budget in Fishing.RATE_LIMITS")
+			assert(cooldown >= limits[name].window / limits[name].calls, "the cooldown covers the budget of " .. name)
+		end
+		local holds: { [string]: (i: number) -> number } = {
+			["cancelled at once"] = function()
+				return 0
+			end,
+			["refused in 0.1 s"] = function()
+				return 0.1
+			end,
+			["the 14 s timeout"] = function()
+				return 14
+			end,
+			["a mix"] = function(i: number)
+				return ({ 0, 0.1, 3, 0, 0, 14, 0.1, 0.1 })[i % 8 + 1]
+			end,
+		}
+		for label, hold in holds do
+			local refused = playCasts(limits, cooldown, 400, hold, function(i: number)
+				return i % 2 == 0
+			end)
+			for name, dropped in refused do
+				assert(dropped == 0, label .. ": " .. name .. " was dropped " .. dropped .. " times")
+			end
+		end
+		-- The old 1.5 s trips RequestCast in the same play (refused in 0.1 s, click again as soon as the client lets you).
+		local old = playCasts(limits, 1.5, 400, holds["refused in 0.1 s"])
+		assert(old.RequestCast > 0, "the 1.5 s cooldown was the bug")
+
+		-- If a budget of the other remotes were ever the tightest, the cooldown follows it.
+		local tightCancel = {
+			RequestCast = { calls = 4, window = 10 },
+			SubmitExtraction = { calls = 4, window = 10 },
+			CancelFishing = { calls = 1, window = 10 },
+		}
+		local slow = Cast.cooldownSeconds(tightCancel)
+		assert(slow >= 10, "the tightest budget of the three sets the cooldown, got " .. slow)
+		local refused = playCasts(tightCancel, slow, 100, holds["cancelled at once"])
+		assert(refused.CancelFishing == 0 and refused.RequestCast == 0, "and then nothing is dropped either")
+	end,
+
+	a_missing_or_broken_budget_never_lets_the_client_cast = function()
+		-- The limiter refuses a remote that has no budget (fail closed). The client mirrors it: no number, no cast.
+		local ok = { calls = 4, window = 10 }
+		local broken: { any } = {
+			{},
+			{ RequestCast = ok, SubmitExtraction = ok },
+			{ RequestCast = { calls = 0, window = 10 }, SubmitExtraction = ok, CancelFishing = ok },
+			{ RequestCast = { calls = -1, window = 10 }, SubmitExtraction = ok, CancelFishing = ok },
+			{ RequestCast = { calls = 4, window = 0 / 0 }, SubmitExtraction = ok, CancelFishing = ok },
+			{ RequestCast = { calls = 4, window = -10 }, SubmitExtraction = ok, CancelFishing = ok },
+			{ RequestCast = { calls = "4", window = 10 }, SubmitExtraction = ok, CancelFishing = ok },
+			{ RequestCast = ok, SubmitExtraction = ok, CancelFishing = "many" },
+		}
+		for i, limits in broken do
+			assert(Cast.cooldownSeconds(limits) == math.huge, "broken table " .. i .. " must never allow a cast")
+		end
+		assert(
+			Cast.cooldownSeconds(nil :: any) == math.huge and Cast.cooldownSeconds("x" :: any) == math.huge,
+			"no table"
+		)
+		assert(Cast.minSpacing(nil :: any, 1) == math.huge, "no budget")
+		assert(Cast.minSpacing(ok, -5) == ok.window / ok.calls, "a negative margin counts as none")
+		assert(Cast.minSpacing(ok, 0 / 0) == ok.window / ok.calls, "and so does NaN")
+	end,
+
+	every_way_back_to_idle_waits_at_least_the_cast_cooldown = function()
+		-- The controller passes its base cooldown (Cast.cooldownSeconds) into the Fishing helpers of AS-035. Whatever the
+		-- route, the wait is never under the base, and giving up a bite still waits the server's cooldown.
+		local base = Cast.cooldownSeconds(Fishing.RATE_LIMITS)
+		assert(base > 0 and base < math.huge, "a real number of seconds, got " .. base)
+		local afterBite = Fishing.CANCEL_COOLDOWN_SECONDS + Fishing.CLIENT_RECAST_MARGIN_SECONDS
+		for _, phase in { "idle", "waiting", "tension", "submitted" } do
+			assert(Fishing.recastCooldownAfter(phase, base) >= base, "leaving " .. phase .. " waits the base or more")
+		end
+		assert(Fishing.recastCooldownAfter("waiting", base) == base, "a cancel while waiting: the base")
+		assert(Fishing.recastCooldownAfter("tension", base) >= afterBite, "giving up a bite: the server's cooldown")
+		assert(Fishing.recastCooldownAfter("submitted", base) >= afterBite, "an unanswered extraction: the same")
+		for reason in Fishing.CAST_REFUSALS do
+			assert(
+				Fishing.recastCooldownAfterRefusal(reason, base) >= base,
+				"refused (" .. reason .. "): the base or more"
+			)
+		end
+		assert(Fishing.recastCooldownAfterRefusal("made_up", base) == base, "an unknown reason: the base")
+		assert(Fishing.recastCooldownAfterRefusal(nil, base) == base, "no reason: the base")
 	end,
 }
