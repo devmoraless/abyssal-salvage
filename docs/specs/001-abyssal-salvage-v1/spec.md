@@ -78,9 +78,11 @@ catches, and a full server that stays smooth on a cheap phone.
 - When the server starts, it shall build `Workspace/Map` from a layout module: CentralRig with SellNPC, UpgradeNPC,
   GhostMerchantSpawn, GlobalTotem and ServerLeaderboard; 12 pedestals; the three FishingZones with `DepthTier`; and an
   ocean of Terrain water around the rig.
-- Every species and every harpoon level shall have a low-poly model built in code, with the PrimaryPart, `HoldPoint`
-  (creatures) or `Handle` and `Tip` (harpoons) the GDD contract names.
-- Where `ReplicatedStorage/Assets` already has a model, that model shall win over the coded one.
+- Every species, every harpoon level and the rig's props shall have a textured model generated with Roblox Studio's
+  AI (`generate_mesh`), stored as asset IDs in the repo and rebuilt by the game at runtime, with the PrimaryPart,
+  `HoldPoint` (creatures) or `Handle` and `Tip` (harpoons) the GDD contract names.
+- If a generated mesh cannot load, the game shall fall back to a low-poly model built in code, then to a placeholder.
+- Where `ReplicatedStorage/Assets` already has a model, that model shall win over the generated one.
 
 ### Placeholders
 - If a model in `ReplicatedStorage/Assets` or a part of `Workspace/Map` is missing, the game shall build a clean
@@ -98,8 +100,8 @@ catches, and a full server that stays smooth on a cheap phone.
 ## Out of scope for v1
 - The VIP boat's driving: the pass is defined, but the boat itself waits for its model and a later spec.
 - Cross-server leaderboards: the podium is per server.
-- Detailed sculpted models: v1 builds the map and every model in code from Parts, Terrain and simple shapes
-  (low-poly). Better models can replace them later through `ReplicatedStorage/Assets` with no code change.
+- Hand-sculpted models: v1 uses AI-generated meshes. Hand-made models can replace them later through
+  `ReplicatedStorage/Assets` with no code change.
 
 ## Open questions
 - [ ] Which species are event-only during Crimson Tide (none are in the GDD table)? · answered by <human>

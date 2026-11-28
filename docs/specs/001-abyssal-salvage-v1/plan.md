@@ -31,10 +31,35 @@ or harpoon model returns a clean placeholder (a Part sized by type, with a Billb
 The human only supervises, so the map and the models are code, not hand-built Studio files:
 - `src/shared/MapLayout/` holds the map as data (sizes, positions, names from GDD §4); `MapService` (Priority -1, before
   every other service) builds `Workspace/Map` and the Terrain ocean from it when the server starts.
-- `src/shared/Models/` builds every creature and harpoon from Parts and simple shapes (low-poly). Its art colors sit in
-  `src/shared/Models/Palette.luau`, each line marked `-- design-lint: ok (art palette, not UI)`.
-- Lookup order for a model: `ReplicatedStorage/Assets` (a better model someone adds later) → the coded model → the
-  placeholder from `src/shared/Assets/`.
+- Creatures, harpoons and props are AI-generated meshes (next section). `src/shared/Models/` also keeps low-poly
+  builders made of Parts as the fallback; their colors sit in `src/shared/Models/Palette.luau`, each line marked
+  `-- design-lint: ok (art palette, not UI)`.
+- Lookup order for a model: `ReplicatedStorage/Assets` (a hand-made model someone adds later) → the generated mesh →
+  the low-poly builder → the placeholder from `src/shared/Assets/`.
+
+### AI-generated models (agents run the whole loop)
+Checked on 2026-11-27 in Studio: `generate_mesh` returns a MeshPart whose `MeshId` and `TextureID` are permanent
+`rbxassetid://` assets on the account that owns Studio, and `AssetService:CreateMeshPartAsync` rebuilds the mesh from
+the ID alone. So only text goes into Git:
+- `src/shared/Models/Generated.luau`, the manifest: per model ID, `meshId`, `textureId`, `prompt`, `maxTriangles`,
+  `baseScale` (generated meshes come out about 1–2 studs), `holdOffset`, `generatedAt` and `status`
+  (`candidate` / `approved` / `rejected`).
+- `docs/art/STYLE.md`, the art direction every prompt follows (deep-sea, bioluminescent, one consistent look), and
+  `docs/art/prompts.md`, the exact prompt per model.
+- `src/shared/Models/MeshLoader/` builds a model on the server: `CreateMeshPartAsync(meshId)`, sets `TextureID`, scales
+  by `baseScale`, adds `HoldPoint` / `Handle` / `Tip`, and caches one copy per ID. Only `approved` entries load.
+
+The loop an agent runs through the Studio MCP, with no human step:
+1. Generate: `generate_mesh` with the prompt from `docs/art/prompts.md` (`segmentation: none`, a triangle budget).
+2. Record: read `MeshId` and `TextureID` with `execute_luau`, write a `candidate` entry to the manifest.
+3. Check: rebuild it from the ID, take screenshots from two angles next to the other approved models, save them under
+   `docs/screens/AS-NNN/`, and judge them against `STYLE.md` (the `design-critic` subagent).
+4. Keep or retry: `approved`, or a better prompt and another generation (at most 3 tries per model, then report it).
+5. Clean up: delete the generated instances from Studio. The game only ever loads the IDs.
+The human supervises by looking at the screenshots in the PR and can ask for a change in words; the agent then
+regenerates. Generated assets go on the account of whoever runs Studio, which the human authorized on 2026-11-27.
+Unknowns to watch: generation rate limits, and whether a generated asset can be held for moderation (the loader falls
+back to the low-poly model if it cannot load).
 
 Everything stays text in Git, so it is reviewed, merged and rolled back like any code, and Lune tests the layout.
 
@@ -43,7 +68,8 @@ Roblox Studio's built-in MCP server (`StudioMCP.exe`, enabled in Studio under As
 configured in `.mcp.json` as `roblox-studio`. Agents use it to run the game, read the console, run Luau and take
 screenshots. Rules:
 - Studio is a view, never the source: an agent never changes `Workspace`, scripts or Instances inside Studio, by hand
-  or with `execute_luau`. Every change is a `.luau` file synced by Rojo. Luau run in Studio only reads or tests.
+  or with `execute_luau`. Every change is a `.luau` file synced by Rojo. Luau run in Studio only reads or tests. The
+  one exception is the AI model loop above, whose generated instances are deleted once their IDs are recorded.
 - One Studio serves one agent at a time (Studio connects to one `rojo serve` port). Before using it, an agent sends
   `uak msg --kind request "studio: AS-NNN"` and says when it is done.
 - Every visual task closes with screenshots taken through the MCP in play mode, at PC 1280×720 and phone 390×844, saved
@@ -125,4 +151,4 @@ by a human. Rollback: republish the previous place version from the version hist
 No paid infrastructure: Roblox hosts servers and DataStores. The limit to watch is the DataStore request budget.
 
 ## Tasks
-AS-001 … AS-025 in `.uak/TASKS.md`. Each starts with a failing Lune test, except the design lock and docs.
+AS-001 … AS-028 in `.uak/TASKS.md`. Each starts with a failing Lune test, except the design lock and docs.

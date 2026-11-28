@@ -4,6 +4,7 @@ State lives on the `claims` branch (`uak status`); this file holds only tasks. S
 (`spec.md` for the criteria, `plan.md` for the tree, data, remotes and threats). Game design: `docs/GDD.md`.
 Every service follows the service contract in `plan.md` (Priority, Init(deps), Start) and keeps its rules in a pure
 module under `src/shared/<Feature>/`, tested with Lune. Player-visible text is in Spanish.
+Creatures, harpoons and props are AI meshes generated in Studio and stored as asset IDs (`plan.md` §AI-generated models).
 The map and the models are code; Roblox Studio (through its MCP server) is only for playing, reading the console and
 taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual task attaches those screenshots.
 
@@ -52,15 +53,15 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Estimate:** 45 min
 - **Rubric / Spec:** spec §Placeholders · GDD §4
 - **Depends on:** None
-- **Uses contract:** AS-002, AS-004, AS-023, AS-024, AS-025
+- **Uses contract:** AS-002, AS-004, AS-023, AS-024, AS-025, AS-026
 - **Paths:** src/shared/Assets/, tests/assets.spec.luau
 - **Freeze-Allowed:** no
 - **Acceptance:**
-  - `Assets.creature(speciesId)` returns, in order: a clone of `ReplicatedStorage.Assets.Creatures.<id>`, the model coded in `src/shared/Models/` (AS-024), or a placeholder Model with a PrimaryPart, a `HoldPoint` attachment and a BillboardGui with the name
+  - `Assets.creature(speciesId)` returns, in order: a clone of `ReplicatedStorage.Assets.Creatures.<id>`, the generated mesh from `src/shared/Models/MeshLoader/` (AS-026), the low-poly builder (AS-024), or a placeholder Model with a PrimaryPart, a `HoldPoint` attachment and a BillboardGui with the name
   - `Assets.harpoon(level)` returns the Tool or a placeholder Tool with a Handle and a `Tip` attachment
   - `Assets.map()` returns CentralRig, the 12 pedestals and the 3 zones (with `DepthTier`), building simple placeholders for whatever is missing
   - Colors come from `Theme.luau`
-- **Tests:** returns_the_real_model_when_it_exists, prefers_the_coded_model_over_the_placeholder, builds_a_placeholder_with_holdpoint_when_missing, builds_missing_zones_with_their_depth_tier, never_duplicates_an_existing_map_piece
+- **Tests:** returns_the_real_model_when_it_exists, prefers_the_generated_mesh_then_the_low_poly_model, builds_a_placeholder_with_holdpoint_when_missing, builds_missing_zones_with_their_depth_tier, never_duplicates_an_existing_map_piece
 - **Verify:** `lune run tests assets`
 - **Next step:** write the pure "what is missing" decision against a fake Instance tree in `tests/assets.spec.luau`
 
@@ -419,7 +420,7 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Estimate:** 120 min
 - **Rubric / Spec:** spec §Map and models · GDD §4 · `plan.md` §Map and models
 - **Depends on:** None
-- **Uses contract:** AS-002, AS-024
+- **Uses contract:** AS-002, AS-024, AS-028
 - **Paths:** src/shared/MapLayout/, src/server/Services/MapService.luau, tests/maplayout.spec.luau, docs/screens/AS-023/
 - **Freeze-Allowed:** no
 - **Acceptance:**
@@ -432,10 +433,10 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Verify:** `lune run tests maplayout`
 - **Next step:** write `tests/maplayout.spec.luau` from the GDD §4 tree, then the layout table
 
-## AS-024 · Creature models in code (low-poly)
+## AS-024 · Fallback creature models in code (low-poly)
 
 - **Type:** feature
-- **Priority:** P1
+- **Priority:** P2
 - **Estimate:** 120 min
 - **Rubric / Spec:** spec §Map and models · GDD §3B, §4
 - **Depends on:** None
@@ -451,10 +452,10 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Verify:** `lune run tests creaturemodels`
 - **Next step:** write the test over the 9 IDs from CreaturesConfig, then the LanternFish builder
 
-## AS-025 · Harpoon models in code (low-poly)
+## AS-025 · Fallback harpoon models in code (low-poly)
 
 - **Type:** feature
-- **Priority:** P1
+- **Priority:** P2
 - **Estimate:** 45 min
 - **Rubric / Spec:** spec §Map and models · GDD §3A, §4
 - **Depends on:** None
@@ -468,3 +469,61 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Tests:** every_level_has_a_tool, every_tool_has_handle_and_tip
 - **Verify:** `lune run tests harpoonmodels`
 - **Next step:** write the test over levels 1–5 from EquipmentConfig
+
+## AS-026 · AI model pipeline: style, manifest and the mesh loader
+
+- **Type:** contract
+- **Priority:** P0
+- **Estimate:** 90 min
+- **Rubric / Spec:** spec §Map and models · `plan.md` §AI-generated models
+- **Depends on:** None
+- **Uses contract:** AS-002
+- **Paths:** docs/art/, src/shared/Models/Generated.luau, src/shared/Models/MeshLoader/, tests/meshloader.spec.luau, docs/screens/AS-026/
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - `docs/art/STYLE.md`: one art direction for the whole game (deep-sea, bioluminescent accents, the mutation colors from Theme, a readable silhouette at phone size, a triangle budget per kind), proved with one sample generation
+  - `docs/art/prompts.md`: the prompt template and one prompt per model ID (9 creatures, 5 harpoons, the rig props)
+  - The typed manifest `Generated.luau` (fields in `plan.md`) with the sample as its first `approved` entry
+  - The loader reads `Generated.luau` plus every `Generated.<group>.luau` beside it (creatures and props each get their own file, so their tasks never edit the same one)
+  - `MeshLoader` loads only `approved` entries with `AssetService:CreateMeshPartAsync`, applies `TextureID` and `baseScale`, adds the GDD attachments, caches per ID, and returns nil (so the caller falls back) when a load fails
+  - Screenshots of the sample from Studio in `docs/screens/AS-026/`
+- **Tests:** loads_only_approved_entries, rejects_an_entry_without_mesh_or_texture_id, applies_base_scale_and_adds_holdpoint, returns_nil_when_the_mesh_fails_to_load, caches_one_copy_per_id
+- **Verify:** `lune run tests meshloader`
+- **Next step:** write `docs/art/STYLE.md`, then generate the LanternFish through the Studio MCP and record its IDs
+
+## AS-027 · Generate the 9 creatures with Studio AI
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 120 min
+- **Rubric / Spec:** spec §Map and models · GDD §3B
+- **Depends on:** AS-026
+- **Uses contract:** AS-002
+- **Paths:** src/shared/Models/Generated.creatures.luau, docs/art/creatures/, docs/screens/AS-027/
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - All 9 species generated through the Studio MCP loop in `plan.md` (generate, record, check, keep or retry, clean up), each `approved`, with its prompt in `docs/art/creatures/`
+  - They look like one family that follows `STYLE.md`, and rarer species look more impressive (the VoidDragon is the showpiece)
+  - A lineup screenshot of all 9 at their base scale, plus one close-up each, in `docs/screens/AS-027/`
+  - Nothing generated is left in Studio
+- **Tests:** every_species_has_an_approved_entry, every_entry_has_mesh_and_texture_ids
+- **Verify:** `lune run tests generatedcreatures`
+- **Next step:** read `docs/art/STYLE.md` and generate the NeonRay first (the LanternFish came with AS-026)
+
+## AS-028 · Generate harpoons and rig props with Studio AI
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 90 min
+- **Rubric / Spec:** spec §Map and models · GDD §3A, §4
+- **Depends on:** AS-026
+- **Uses contract:** AS-002, AS-023
+- **Paths:** src/shared/Models/Generated.props.luau, docs/art/props/, docs/screens/AS-028/
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - The 5 harpoons (rust → titanium → bioluminescent → quantum → void), each clearly better looking than the last
+  - The rig props the map places: the Sell and Upgrade NPC stalls, the Global Totem, the merchant's boat, crates, barrels, a crane and lamp posts
+  - All generated through the same loop, `approved`, prompts in `docs/art/props/`, screenshots in `docs/screens/AS-028/`; nothing generated is left in Studio
+- **Tests:** every_harpoon_level_has_an_approved_entry, every_prop_the_map_uses_has_an_entry
+- **Verify:** `lune run tests generatedprops`
+- **Next step:** generate Harpoon_1 and compare it with the AS-026 sample against `STYLE.md`

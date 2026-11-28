@@ -25,3 +25,5 @@ The map and the models are code (`src/shared/MapLayout/`, `src/shared/Models/`).
 | docs/DESIGN.md | AS-004 |
 | src/shared/MapLayout/ | AS-023 |
 | src/shared/Models/Palette.luau | AS-024 |
+| src/shared/Models/Generated.luau | AS-026 |
+| docs/art/STYLE.md | AS-026 |
