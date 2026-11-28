@@ -4,14 +4,17 @@
 -- ServerLeaderboard SurfaceGui, a BillboardGui over each avatar), the timer and the remote.
 --
 -- For other services, through `deps.LeaderboardService` (never required directly):
---   report(player, fish) -> boolean   call it after a catch was stored (Profile.addCatch said ok). True when it is the
---                                     player's new heaviest catch. Only speciesId, kg and mutationId are kept.
+--   report(player, fish) -> boolean   optional: after a catch was stored (Profile.addCatch said ok), to show it at once
+--                                     instead of at the next tick. True when it is the player's new heaviest catch.
 --   getTop()             -> { Row }   the rows now on the board
 --   getTitle(player)     -> string?   the title over that player; nil while their profile has not loaded
 --
--- How the board is fed: a player's row starts from their profile (the heaviest of profile.records) when DataService
--- loads it, and grows with every report(). Nothing can be observed from outside when a catch happens, so the fishing
--- flow has to call report(); until it does, a catch made in this session reaches the board only on the next join.
+-- How the board is fed: DataService hands out the live profile table, and Profile.addCatch changes its `records` in
+-- place. So every REFRESH_SECONDS this service asks DataService.get(player) for each player who is here and lets the
+-- pure board compare the heaviest record with the player's row (board:refresh). A catch therefore reaches the board
+-- and the title within about a second, with no call from the fishing flow. The first read happens when the profile
+-- loads, so a row starts from the player's all-time records. report() is a second way in for a caller that wants no
+-- delay; both ways only raise a player's best, so the same catch seen by both is one row and one broadcast.
 --
 -- Clients get LeaderboardUpdated with { top = { { name, speciesId, kg, mutationId? } } }: to everyone when the top
 -- five changes, at most once per Leaderboard.MIN_INTERVAL_SECONDS, and once to a player when they join. `name` is
@@ -35,6 +38,7 @@ local TITLE_TAG_NAME = "TitleTag"
 local TITLE_TAG_STUDS = Vector3.new(0, 2.6, 0) -- above the head, over the name Roblox draws
 local TITLE_TAG_MAX_DISTANCE = 80
 local HEAD_WAIT_SECONDS = 5
+local REFRESH_SECONDS = 1 -- how often the live profiles are re-read (the broadcast window may add up to a second more)
 local MIN_DELAY_SECONDS = 0.05 -- never schedule a zero-length timer
 local HEADER_HEIGHT = 0.2 -- of the board; the five rows share the rest
 
@@ -46,6 +50,10 @@ local titleTags: { [Player]: BillboardGui } = {}
 local characterConnections: { [Player]: RBXScriptConnection } = {}
 local timerRunning = false
 local ready = false -- true once Init built the board
+-- Players whose profile loaded and who are still here: the ones the refresh reads.
+local present: { [Player]: boolean } = {}
+-- Players who left. Weak keys: an entry lives only as long as something else still holds the Player.
+local gone: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
 local function getEvent(name: string): RemoteEvent
@@ -210,11 +218,13 @@ local function showTitle(player: Player)
 end
 
 local function onLoaded(player: Player, profile: any)
-	if player.Parent == nil then
-		return -- they left while the profile loaded: do not create any state for them
+	-- A load that ends in the same instant the player leaves: do not create any state for someone who is gone.
+	if player.Parent == nil or gone[player] then
+		return
 	end
+	present[player] = true
 	board:join(player.UserId, player.DisplayName)
-	board:report(player.UserId, Leaderboard.bestFromProfile(profile))
+	board:refresh(player.UserId, profile)
 	if characterConnections[player] == nil then
 		characterConnections[player] = player.CharacterAdded:Connect(function()
 			task.defer(showTitle, player)
@@ -226,7 +236,10 @@ local function onLoaded(player: Player, profile: any)
 	showTitle(player)
 end
 
+-- Safe to run twice, and for a player who never got as far as onLoaded.
 local function onRemoving(player: Player)
+	gone[player] = true
+	present[player] = nil
 	board:leave(player.UserId)
 	clearTitleTag(player)
 	local connection = characterConnections[player]
@@ -237,9 +250,30 @@ local function onRemoving(player: Player)
 	pump()
 end
 
--- A catch of `player` that was already stored in their profile. Server-side only: no client can reach this.
+-- One tick of the live board: re-reads the profile of every player who is here and sends what changed. The profile
+-- is asked from DataService each time (never kept): it answers nil once the session is lost or the player is leaving.
+-- Without a new best nothing is built, sent or redrawn.
+local function refreshAll()
+	if dataService == nil or dataService.get == nil then
+		return
+	end
+	for player in present do
+		if player.Parent == nil then
+			continue
+		end
+		local profile = dataService.get(player)
+		if profile ~= nil and board:refresh(player.UserId, profile) then
+			task.spawn(showTitle, player)
+		end
+	end
+	pump()
+end
+
+-- A catch of `player` that was already stored in their profile, for a caller that wants the board to react at once
+-- instead of at the next tick. Server-side only: no client can reach this. The tick that later reads the same catch
+-- from the profile finds nothing new.
 function LeaderboardService.report(player: Player, fish: any): boolean
-	if not ready or player.Parent == nil then
+	if not ready or player.Parent == nil or gone[player] then
 		return false
 	end
 	if not board:report(player.UserId, fish) then
@@ -260,7 +294,7 @@ end
 
 function LeaderboardService.Init(deps: any)
 	dataService = deps.DataService
-	board = Leaderboard.new({ clock = os.clock })
+	board = Leaderboard.new({ clock = os.clock, species = CreaturesConfig.byId })
 	updated = getEvent("LeaderboardUpdated")
 	ready = true
 end
@@ -272,7 +306,7 @@ function LeaderboardService.Start()
 	if dataService and dataService.onLoaded then
 		dataService.onLoaded(onLoaded)
 	else
-		-- No DataService (it is replaced or missing): players still get a title, without a row from their records.
+		-- No DataService (it is replaced or missing): players still get a title, and rows come only from report().
 		warn("[LeaderboardService] no DataService: rows start empty")
 		Players.PlayerAdded:Connect(function(player: Player)
 			onLoaded(player, nil)
@@ -281,6 +315,12 @@ function LeaderboardService.Start()
 			task.spawn(onLoaded, player, nil)
 		end
 	end
+	task.spawn(function()
+		while true do
+			task.wait(REFRESH_SECONDS)
+			refreshAll()
+		end
+	end)
 end
 
 return LeaderboardService
