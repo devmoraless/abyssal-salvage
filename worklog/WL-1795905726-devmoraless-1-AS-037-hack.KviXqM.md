@@ -6,10 +6,11 @@
 - Why: RateLimit is a sliding window over accepted calls, window/calls is exactly safe; 1s jitter spread over the budget absorbs latency swing
 - Failing: none; Space and touch not playtested (no Studio or device)
 - Commands: lune run tests minigame; selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl; bash .uak/bin/design-lint; bash .uak/bin/smoke --affected
-- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/19; run .uak/bin/smoke
+- Next: Integrated in main: b10ae27ae8a5bd60581570bdf74c78bc1a86faee (recorded by devmoraless-1)
 
 ## History
 - 1795905726 | CLAIMED | devmoraless-1 | claim; next: write the cooldown test against `Fishing.RATE_LIMITS`, then fix the three items in the controller | Harness: unknown | Model: unknown
 - 1795905987 | CLAIMED | devmoraless-1 | checkpoint; next: Wait for review of SHA 90c82ba (PR 19); human playtest of Space and touch | Harness: unknown | Model: unknown
 - 1795906004 | REVIEW | devmoraless-1 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/19; evidence: lune run tests minigame exit 0 (18 passed, 0 failed); selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl exit 0 (0 errors, 0 warnings, 143 passed, built); design-lint DESIGN_LINT_PASS; smoke --affected exit 0. Item 1 (submitted timeout sends CancelFishing) is already on main from AS-035 PR 18, confirmed by reading, not in this diff. Item 2: Cast.cooldownSeconds(Fishing.RATE_LIMITS) = (10+1)/4 = 2.75 s, tested against the real RateLimit with a fake clock (the_cast_cooldown_respects_the_servers_rate_limit); old 1.5 s is dropped in the same test. Item 3: Space bound with ContextActionService at High priority during the tension, verified by reading only: Space and touch NOT playtested (no Studio, phone or emulator), needs a human playtest. · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
 - 1795906248 | REVIEW | david-r | review; approve; SHA 90c82bab6fd20c40d7bc098a9b7e5f980e3b54b1; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1795907712 | INTEGRATED | devmoraless-1 | integrate; recorded by devmoraless-1; PR https://github.com/devmoraless/abyssal-salvage/pull/19; merged b10ae27ae8a5bd60581570bdf74c78bc1a86faee; proof ancestry | Harness: unknown | Model: unknown
