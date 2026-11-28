@@ -57,13 +57,22 @@ end
 local function isActive(serviceName: string, method: string): boolean
 	local service = services[serviceName]
 	local fn = if service then service[method] else nil
-	return type(fn) == "function" and fn() == true
+	if type(fn) ~= "function" then
+		return false
+	end
+	-- A hook that throws counts as "not active": another service must never be able to break every cast.
+	local ok, value = pcall(fn)
+	return ok and value == true
 end
 
 local function hasPass(player: Player, pass: string): boolean
 	local service = services.MonetizationService
 	local fn = if service then service.hasPass else nil
-	return type(fn) == "function" and fn(player, pass) == true
+	if type(fn) ~= "function" then
+		return false
+	end
+	local ok, value = pcall(fn, player, pass)
+	return ok and value == true
 end
 
 -- Highest DepthTier among the FishingZones that contain the point (zones may overlap), nil when it is in none.
@@ -178,19 +187,22 @@ local function onSubmitExtraction(player: Player)
 	if not limiter:allow(player.UserId, "SubmitExtraction") then
 		return
 	end
+	-- Read everything the storing needs BEFORE the machine consumes the session: if the profile is gone (for example
+	-- after a lost lock) the rolled fish must stay in the session, not vanish without a trace.
+	local profile = dataService.get(player)
+	if profile == nil then
+		return
+	end
+	local infinite = hasPass(player, "InfiniteStorage")
 	local result = machine:extract(player.UserId)
 	if not result.ok then
 		handleRefusal(player, "extraction", result)
 		return
 	end
-	local profile = dataService.get(player)
-	if profile == nil then
-		return
-	end
 	local fish = result.fish
 	local added = Profile.addCatch(profile, fish, {
 		inventoryCap = EconomyConfig.inventoryCap,
-		infiniteStorage = hasPass(player, "InfiniteStorage"),
+		infiniteStorage = infinite,
 	})
 	if not added.ok then
 		-- The cast already refuses a full inventory, so this is rare (a trade landed in between): the catch is lost.
