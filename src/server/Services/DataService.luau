@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 
 local ProfileModule = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Profile")
 local Profile = require(ProfileModule)
@@ -18,12 +19,15 @@ local ProfileStore = require(ProfileModule:WaitForChild("ProfileStore"))
 local MemoryStore = require(ProfileModule:WaitForChild("MemoryStore"))
 
 local DATASTORE_NAME = "PlayerData_v1"
+-- Studio playtests never touch the live data: another DataStore name, and another server id (below).
+local STUDIO_DATASTORE_NAME = "PlayerData_v1_Studio"
 local AUTOSAVE_SECONDS = 60
 local SHUTDOWN_BUDGET_SECONDS = 25 -- BindToClose gives the server 30 s
 local LOAD_LOCK_RETRIES = 5 -- a player teleporting between servers waits for the previous one to let go
 local LOAD_LOCK_WAIT_SECONDS = 3
 
 local KICK_MESSAGE = "We could not load your data, so we kept you out to protect it. Please rejoin in a minute."
+local LOST_SESSION_MESSAGE = "Your session ended because your data is now open on another server. Please rejoin."
 
 local DataService = {}
 DataService.Priority = 0
@@ -32,6 +36,8 @@ local store: ProfileStore.Store
 local profiles: { [Player]: Profile.PlayerData } = {}
 local loadedCallbacks: { (Player, Profile.PlayerData) -> () } = {}
 local shuttingDown = false
+-- Final saves in flight (PlayerRemoving and BindToClose share it): the server must not close before they land.
+local pendingReleases = 0
 
 -- The live profile of a player, or nil while it loads (or when the load failed and they are being kicked).
 function DataService.get(player: Player): Profile.PlayerData?
@@ -47,10 +53,10 @@ function DataService.onLoaded(callback: (Player, Profile.PlayerData) -> ())
 end
 
 local function chooseStore(): any
-	local real = DataStoreService:GetDataStore(DATASTORE_NAME)
 	if not RunService:IsStudio() then
-		return real
+		return DataStoreService:GetDataStore(DATASTORE_NAME)
 	end
+	local real = DataStoreService:GetDataStore(STUDIO_DATASTORE_NAME)
 	-- Studio without "Enable Studio Access to API Services" cannot reach the DataStore: playtest on an in-memory one.
 	local ok = pcall(real.UpdateAsync, real, "__studio_probe", function()
 		return nil
@@ -62,13 +68,41 @@ local function chooseStore(): any
 	return MemoryStore.new()
 end
 
+-- Final save of a profile, counted while it runs so BindToClose can wait for it.
+local function release(userId: number, profile: Profile.PlayerData, label: string)
+	pendingReleases += 1
+	local called, ok, reason = pcall(store.release, store, userId, profile)
+	pendingReleases -= 1
+	if not called then
+		ok, reason = false, ok
+	end
+	if not ok then
+		warn(
+			string.format(
+				"[DataService] %s for %d FAILED (%s): progress since the last auto-save is lost",
+				label,
+				userId,
+				tostring(reason)
+			)
+		)
+	end
+end
+
+-- This server no longer owns the profile: stop playing it, because it can never be saved from here.
+local function dropSession(player: Player, userId: number)
+	profiles[player] = nil
+	warn(string.format("[DataService] lost the session of %d to another server: kicking", userId))
+	player:Kick(LOST_SESSION_MESSAGE)
+end
+
 local function onPlayerAdded(player: Player)
 	local profile, reason =
 		store:load(player.UserId, { lockRetries = LOAD_LOCK_RETRIES, lockWait = LOAD_LOCK_WAIT_SECONDS })
-	if player.Parent == nil then
-		-- They left while the load was running: give the lock back instead of holding it for 10 minutes.
+	if player.Parent == nil or shuttingDown then
+		-- They left (or the server is closing) while the load was running: give the lock back instead of holding
+		-- it for 10 minutes.
 		if profile then
-			store:release(player.UserId, profile)
+			release(player.UserId, profile, "release after an abandoned load")
 		end
 		return
 	end
@@ -95,16 +129,7 @@ local function onPlayerRemoving(player: Player)
 	if profile == nil then
 		return
 	end
-	local ok, reason = store:release(player.UserId, profile)
-	if not ok then
-		warn(
-			string.format(
-				"[DataService] final save for %d FAILED (%s): progress since the last auto-save is lost",
-				player.UserId,
-				tostring(reason)
-			)
-		)
-	end
+	release(player.UserId, profile, "final save")
 end
 
 local function autoSaveLoop()
@@ -116,7 +141,12 @@ local function autoSaveLoop()
 		for player, profile in profiles do
 			task.spawn(function()
 				local ok, reason = store:save(player.UserId, profile)
-				if not ok then
+				if ok then
+					return
+				end
+				if reason == "lock_lost" and profiles[player] == profile then
+					dropSession(player, player.UserId)
+				else
 					warn(string.format("[DataService] auto-save for %d failed (%s)", player.UserId, tostring(reason)))
 				end
 			end)
@@ -126,20 +156,13 @@ end
 
 local function onClose()
 	shuttingDown = true
-	local pending = 0
 	for player, profile in profiles do
-		pending += 1
 		profiles[player] = nil
-		task.spawn(function()
-			local ok, reason = store:release(player.UserId, profile)
-			if not ok then
-				warn(string.format("[DataService] shutdown save for %d FAILED (%s)", player.UserId, tostring(reason)))
-			end
-			pending -= 1
-		end)
+		task.spawn(release, player.UserId, profile, "shutdown save")
 	end
+	-- Wait for every final save in flight, the ones started here and the ones PlayerRemoving started earlier.
 	local startedAt = os.clock()
-	while pending > 0 and os.clock() - startedAt < SHUTDOWN_BUDGET_SECONDS do
+	while pendingReleases > 0 and os.clock() - startedAt < SHUTDOWN_BUDGET_SECONDS do
 		task.wait(0.1)
 	end
 end
@@ -147,7 +170,7 @@ end
 function DataService.Init(_deps: any)
 	store = ProfileStore.new({
 		store = chooseStore(),
-		jobId = if game.JobId ~= "" then game.JobId else "studio",
+		jobId = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:GenerateGUID(false),
 		now = os.time,
 		wait = task.wait,
 	})

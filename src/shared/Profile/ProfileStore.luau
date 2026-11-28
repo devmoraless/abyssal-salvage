@@ -4,9 +4,11 @@
 --
 -- Rules (plan.md, Data):
 --   * Only UpdateAsync, never GetAsync + SetAsync, so two servers cannot interleave a read-modify-write.
---   * Session lock: the record says which server holds the profile and when it last saved. Another server cannot
---     load it until the holder releases it or has been silent for lockTimeout (10 min); every save refreshes it.
---   * A server that does not hold the lock never writes (a stale owner cannot overwrite the new owner's data).
+--   * Session lock: the record says which server (jobId) and which session (a token made at load) holds the profile,
+--     and when it last saved. Nobody can load it, not even the same server, until the holder releases it or has been
+--     silent for lockTimeout (10 min); every save refreshes it. The token is why a final save that is still retrying
+--     after the player left cannot overwrite the session they started after rejoining the same server.
+--   * A session that does not hold the lock never writes (a stale owner cannot overwrite the new owner data).
 --   * Datastore errors are retried with exponential backoff and then reported, never swallowed.
 --   * A record this server cannot read (newer version, corrupt) is left untouched and the load is refused.
 -- UpdateAsync may run the transform several times: the transforms below only set local outcome variables.
@@ -28,10 +30,21 @@ export type LoadOptions = { lockRetries: number?, lockWait: number? }
 local ProfileStore = {}
 ProfileStore.__index = ProfileStore
 
-export type Store = typeof(setmetatable({} :: { _config: Config }, ProfileStore))
+export type Store = typeof(setmetatable(
+	{} :: { _config: Config, _sessions: { [any]: string }, _counter: number },
+	ProfileStore
+))
 
 function ProfileStore.new(config: Config): Store
-	return setmetatable({ _config = config }, ProfileStore)
+	-- profile table -> session token; weak, so a dropped profile frees its entry
+	return setmetatable(
+		{ _config = config, _sessions = setmetatable({}, { __mode = "k" }), _counter = 0 },
+		ProfileStore
+	)
+end
+
+local function isFiniteNumber(value: any): boolean
+	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
 
 local function keyFor(userId: number): string
@@ -66,6 +79,8 @@ function ProfileStore.load(self: Store, userId: number, opts: LoadOptions?): (Pr
 	local lockRetries = if opts and opts.lockRetries then opts.lockRetries else 0
 	local lockWait = if opts and opts.lockWait then opts.lockWait else 3
 	local key = keyFor(userId)
+	self._counter += 1
+	local token = string.format("%s:%s:%d", config.jobId, tostring(config.now()), self._counter)
 
 	local loaded: Profile.PlayerData? = nil
 	local failure: string? = nil
@@ -82,10 +97,15 @@ function ProfileStore.load(self: Store, userId: number, opts: LoadOptions?): (Pr
 					failure = "unreadable"
 					return nil
 				end
-				local holder = old.lockedBy
-				if holder ~= nil and holder ~= config.jobId and now - (old.lockedAt or 0) < lockTimeout then
-					failure = "locked"
-					return nil
+				-- Held (by anyone, this server included) and not stale: wait. A bad timestamp counts as stale, so a
+				-- corrupt record cannot lock a player out forever.
+				if old.lockedBy ~= nil then
+					local lockedAt = old.lockedAt
+					local stale = not isFiniteNumber(lockedAt) or now - lockedAt >= lockTimeout
+					if not stale then
+						failure = "locked"
+						return nil
+					end
 				end
 				migrated = (Profile.migrate(old.profile))
 			end
@@ -94,12 +114,13 @@ function ProfileStore.load(self: Store, userId: number, opts: LoadOptions?): (Pr
 				return nil
 			end
 			loaded = migrated
-			return { lockedBy = config.jobId, lockedAt = now, profile = migrated }
+			return { lockedBy = config.jobId, sessionId = token, lockedAt = now, profile = migrated }
 		end)
 		if not ok then
 			return nil, "datastore"
 		end
 		if loaded ~= nil then
+			self._sessions[loaded] = token
 			return loaded, nil
 		end
 		if failure == "locked" and attempt < lockRetries then
@@ -114,23 +135,30 @@ end
 -- Writes `profile` and refreshes the lock. Refused ("lock_lost") when this server no longer holds the profile.
 local function write(self: Store, userId: number, profile: Profile.PlayerData, keepLock: boolean): (boolean, string?)
 	local config = self._config
+	local token = self._sessions[profile]
+	if token == nil then
+		return false, "lock_lost" -- this table was never loaded by this store, so it holds nothing
+	end
 	local outcome: string? = nil
 	local ok = update(self, keyFor(userId), function(old: any): any
 		outcome = nil
-		if type(old) ~= "table" or old.lockedBy ~= config.jobId then
+		if type(old) ~= "table" or old.lockedBy ~= config.jobId or old.sessionId ~= token then
 			outcome = "lock_lost"
 			return nil
 		end
 		outcome = "ok"
 		if keepLock then
-			return { lockedBy = config.jobId, lockedAt = config.now(), profile = profile }
+			return { lockedBy = config.jobId, sessionId = token, lockedAt = config.now(), profile = profile }
 		end
-		return { lockedBy = nil, lockedAt = nil, profile = profile }
+		return { lockedBy = nil, sessionId = nil, lockedAt = nil, profile = profile }
 	end)
 	if not ok then
 		return false, "datastore"
 	end
 	if outcome == "ok" then
+		if not keepLock then
+			self._sessions[profile] = nil
+		end
 		return true, nil
 	end
 	return false, outcome

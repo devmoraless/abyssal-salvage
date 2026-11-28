@@ -192,4 +192,56 @@ return {
 		assert(back ~= nil and back.coins == 12 and back.inventory[1].speciesId == "NeonRay", "everything came back")
 		assert(back ~= pa, "a copy, not the same table")
 	end,
+
+	a_late_release_from_an_old_session_cannot_overwrite_the_new_one_on_the_same_server = function()
+		local w = world()
+		local a = w.server("J")
+		local p1 = a:load(7)
+		assert(p1 ~= nil)
+		p1.coins = 0
+		-- The player left and the final save hits a failing store; while it waits to retry, they rejoin this server.
+		w.mem.failures = 1
+		local rejoined: any, rejoinErr: string? = "unset", nil
+		w.state.onWait = function()
+			rejoined, rejoinErr = a:load(7)
+			w.state.onWait = nil
+		end
+		assert(a:release(7, p1), "the old session's final save eventually lands")
+		assert(
+			rejoined == nil and rejoinErr == "locked",
+			"a rejoin must wait for the old session to finish: " .. tostring(rejoinErr)
+		)
+		local p2 = a:load(7)
+		assert(p2 ~= nil, "once the old session released, the same server can load again")
+		p2.coins = 500
+		assert(a:save(7, p2), "the new session saves")
+		local ok, why = a:save(7, p1)
+		assert(not ok and why == "lock_lost", "the old session's profile can no longer write: " .. tostring(why))
+		assert(a:release(7, p2), "the new session releases")
+		assert((w.server("K"):load(7) :: any).coins == 500, "the new session's progress survived")
+	end,
+
+	a_session_that_lost_a_stale_lock_on_the_same_server_cannot_write = function()
+		local w = world()
+		local a = w.server("J")
+		local p1 = a:load(7)
+		assert(p1 ~= nil)
+		w.advance(601)
+		local p2 = a:load(7)
+		assert(p2 ~= nil, "a stale lock can be taken over, even by the same server")
+		p2.coins = 40
+		local ok, why = a:save(7, p1)
+		assert(not ok and why == "lock_lost", "the first session is no longer the owner: " .. tostring(why))
+		assert(a:save(7, p2), "the second session is")
+	end,
+
+	a_corrupt_lock_timestamp_counts_as_stale_instead_of_locking_the_player_out = function()
+		local w = world()
+		w.mem.data["Player_5"] = { lockedBy = "B", lockedAt = "yesterday", profile = { version = 1, coins = 3 } }
+		local p = w.server("A"):load(5)
+		assert(p ~= nil and p.coins == 3, "a lock with a bad timestamp is taken over")
+		w.mem.data["Player_6"] = { lockedBy = "B", lockedAt = math.huge, profile = { version = 1, coins = 4 } }
+		local q = w.server("A"):load(6)
+		assert(q ~= nil and q.coins == 4, "so is one that never expires")
+	end,
 }

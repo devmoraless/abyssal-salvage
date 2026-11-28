@@ -101,4 +101,57 @@ return {
 			assert(from < Profile.VERSION, "a migration goes from an older version")
 		end
 	end,
+
+	migrate_refuses_malformed_nested_data_and_fills_missing_subfields = function()
+		local p = Profile.migrate({ version = 1, stats = {}, streak = {} })
+		assert(p ~= nil and p.stats.totalCatches == 0 and p.stats.heaviestKg == 0, "missing stats are filled")
+		assert(p.streak.day == 0 and p.streak.lastUtcDay == 0, "missing streak fields are filled")
+		assert(
+			Profile.migrate({ version = 1, stats = { totalCatches = "many", heaviestKg = 0 } }) == nil,
+			"bad stat type"
+		)
+		assert(Profile.migrate({ version = 1, inventory = { 5 } }) == nil, "an inventory entry that is not a table")
+		assert(
+			Profile.migrate({ version = 1, inventory = { { id = 7 } } }) == nil,
+			"an inventory entry without a string id"
+		)
+		assert(
+			Profile.migrate({ version = 1, bestiary = { NeonRay = 5 } }) == nil,
+			"a bestiary entry that is not a table"
+		)
+		assert(
+			Profile.migrate({ version = 1, bestiary = { NeonRay = { count = 1 } } }) == nil,
+			"a bestiary entry without mutations"
+		)
+		assert(
+			Profile.migrate({ version = 1, records = { NeonRay = "heavy" } }) == nil,
+			"a record that is not a number"
+		)
+	end,
+
+	add_catch_changes_nothing_when_the_profile_is_corrupt = function()
+		local p: any = Profile.default()
+		p.bestiary.NeonRay = 5
+		local result = Profile.addCatch(p, fish("a", "NeonRay", 20, "Normal"), { inventoryCap = 5 })
+		assert(not result.ok and result.reason == "corrupt_profile", "refused before touching anything")
+		assert(#p.inventory == 0 and p.stats.totalCatches == 0 and p.records.NeonRay == nil, "all or nothing")
+		local q: any = Profile.default()
+		q.stats = {}
+		assert(
+			not Profile.addCatch(q, fish("b", "NeonRay", 20, "Normal"), { inventoryCap = 5 }).ok,
+			"stats without numbers"
+		)
+		assert(#q.inventory == 0, "and nothing was inserted")
+	end,
+
+	infinite_storage_still_has_a_hard_cap_so_the_profile_stays_saveable = function()
+		local p = Profile.default()
+		local opts = { inventoryCap = 2, infiniteStorage = true, hardCap = 3 }
+		for i = 1, 3 do
+			assert(Profile.addCatch(p, fish("h" .. i, "NeonRay", 20 + i, "Normal"), opts).ok, "under the hard cap")
+		end
+		local refused = Profile.addCatch(p, fish("h4", "NeonRay", 99, "Normal"), opts)
+		assert(not refused.ok and refused.reason == "inventory_full", "even InfiniteStorage stops at the hard cap")
+		assert(Profile.HARD_INVENTORY_CAP >= 500, "the default hard cap is generous")
+	end,
 }

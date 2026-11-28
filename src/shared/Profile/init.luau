@@ -10,12 +10,14 @@ local Types = require("./Types")
 
 export type PlayerData = Types.PlayerData
 export type FishInstance = Types.FishInstance
-export type AddCatchOptions = { inventoryCap: number?, infiniteStorage: boolean? }
+export type AddCatchOptions = { inventoryCap: number?, infiniteStorage: boolean?, hardCap: number? }
 export type AddCatchResult = { ok: true, isRecord: boolean } | { ok: false, reason: string }
 
 local Profile = {}
 
 Profile.VERSION = 1
+-- Even InfiniteStorage stops here: a DataStore value is limited to 4 MB, and a profile that cannot be saved is lost.
+Profile.HARD_INVENTORY_CAP = 1000
 -- migrations[n] upgrades a profile of version n to version n + 1. None yet: version 1 is the first.
 Profile.migrations = {} :: { [number]: (old: any) -> any }
 
@@ -89,6 +91,39 @@ function Profile.migrate(raw: any): (PlayerData?, string?)
 	if current.carried ~= nil and type(current.carried) ~= "string" then
 		return nil, "carried is not an id"
 	end
+
+	-- Nested shapes: fill a missing number, refuse anything present but unusable, so the rules below never meet a
+	-- value they cannot handle halfway through a change.
+	for _, pair in
+		{
+			{ current.stats, "totalCatches" },
+			{ current.stats, "heaviestKg" },
+			{ current.streak, "day" },
+			{ current.streak, "lastUtcDay" },
+		}
+	do
+		local holder, key = pair[1], pair[2]
+		if holder[key] == nil then
+			holder[key] = 0
+		elseif not isFiniteNumber(holder[key]) then
+			return nil, key .. " is not a number"
+		end
+	end
+	for _, owned in current.inventory do
+		if type(owned) ~= "table" or type(owned.id) ~= "string" then
+			return nil, "inventory has an unusable entry"
+		end
+	end
+	for _, entry in current.bestiary do
+		if type(entry) ~= "table" or not isFiniteNumber(entry.count) or type(entry.mutations) ~= "table" then
+			return nil, "bestiary has an unusable entry"
+		end
+	end
+	for _, kg in current.records do
+		if not isFiniteNumber(kg) then
+			return nil, "records has a value that is not a number"
+		end
+	end
 	return current :: PlayerData, nil
 end
 
@@ -113,24 +148,42 @@ function Profile.addCatch(profile: PlayerData, fish: FishInstance, opts: AddCatc
 	if not isValidFish(fish) then
 		return { ok = false, reason = "invalid_fish" }
 	end
+	-- Every check comes before the first change, so a refusal (or a corrupt profile) leaves nothing half done.
+	local stats = profile.stats
+	local entry = profile.bestiary[fish.speciesId]
+	local previous = profile.records[fish.speciesId] or 0
+	if
+		type(stats) ~= "table"
+		or not isFiniteNumber(stats.totalCatches)
+		or not isFiniteNumber(stats.heaviestKg)
+		or not isFiniteNumber(previous)
+		or (
+			entry ~= nil
+			and (type(entry) ~= "table" or not isFiniteNumber(entry.count) or type(entry.mutations) ~= "table")
+		)
+	then
+		return { ok = false, reason = "corrupt_profile" }
+	end
 	for _, owned in profile.inventory do
+		if type(owned) ~= "table" then
+			return { ok = false, reason = "corrupt_profile" }
+		end
 		if owned.id == fish.id then
 			return { ok = false, reason = "duplicate_fish" }
 		end
 	end
 	local cap = if opts and opts.inventoryCap then opts.inventoryCap else EconomyConfig.inventoryCap
+	local hardCap = if opts and opts.hardCap then opts.hardCap else Profile.HARD_INVENTORY_CAP
 	local infinite = opts ~= nil and opts.infiniteStorage == true
-	if not infinite and #profile.inventory >= cap then
+	if #profile.inventory >= hardCap or (not infinite and #profile.inventory >= cap) then
 		return { ok = false, reason = "inventory_full" }
 	end
 
 	table.insert(profile.inventory, fish)
-	local previous = profile.records[fish.speciesId] or 0
 	local isRecord = fish.kg > previous
 	if isRecord then
 		profile.records[fish.speciesId] = fish.kg
 	end
-	local entry = profile.bestiary[fish.speciesId]
 	if entry == nil then
 		entry = { count = 0, mutations = {} }
 		profile.bestiary[fish.speciesId] = entry
