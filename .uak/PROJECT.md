@@ -34,7 +34,7 @@ CODEOWNERS: `<paths → people>` · On-call: `<person>` · Runbook: `docs/runboo
 ```text
 Mode: marathon
 Backlog-Proposed-Epoch: 0
-Backlog-Approved: no
+Backlog-Approved: yes
 Autonomy: yes
 Auto-Merge: no
 Review-Mode: claims
