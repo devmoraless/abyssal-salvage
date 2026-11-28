@@ -115,13 +115,9 @@ function Pedestals.bestTrophy(profile: any): any
 	return best
 end
 
--- The four lines of the BillboardGui. `ownerName` is the player's own text: it is returned as it is, and the service
+-- The four lines of the BillboardGui (fish nil: an empty pedestal that still names its owner). `ownerName` is the player's own text: it is returned as it is, and the service
 -- shows it on labels with RichText off. mutationId is a key of Theme.mutation.
 function Pedestals.display(fish: any, ownerName: any): Card
-	local species = CreaturesConfig.byId[fish.speciesId]
-	local speciesName = if species then species.name else (string.gsub(tostring(fish.speciesId), "(%l)(%u)", "%1 %2"))
-	local mutationId = if MutationsConfig.byId[fish.mutationId] then fish.mutationId else "Normal"
-	local kg = if isFiniteNumber(fish.kg) then fish.kg else 0
 	local owner = UNKNOWN_OWNER
 	if type(ownerName) == "string" and ownerName ~= "" then
 		local characters = utf8.len(ownerName)
@@ -129,6 +125,20 @@ function Pedestals.display(fish: any, ownerName: any): Card
 			owner = ownerName
 		end
 	end
+	if type(fish) ~= "table" then
+		-- A claimed pedestal with nothing to show yet: the sign still says whose it is.
+		return {
+			name = Pedestals.EMPTY_TEXT,
+			mutation = "",
+			weight = "",
+			owner = OWNER_LABEL .. owner,
+			mutationId = "Normal",
+		}
+	end
+	local species = CreaturesConfig.byId[fish.speciesId]
+	local speciesName = if species then species.name else (string.gsub(tostring(fish.speciesId), "(%l)(%u)", "%1 %2"))
+	local mutationId = if MutationsConfig.byId[fish.mutationId] then fish.mutationId else "Normal"
+	local kg = if isFiniteNumber(fish.kg) then fish.kg else 0
 	return {
 		name = speciesName,
 		mutation = MUTATION_LABEL .. (MUTATION_NAMES[mutationId] or MutationsConfig.byId[mutationId].name),

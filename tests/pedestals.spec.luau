@@ -363,6 +363,10 @@ return {
 			assert(card2.owner == "Dueño: Jugador", "an unusable name is replaced, got " .. card2.owner)
 		end
 		assert(Pedestals.EMPTY_TEXT ~= "" and Pedestals.CLAIM_TEXT ~= "", "the prompt and the empty sign have text")
+		-- A claimed pedestal whose owner has no fish still names the owner.
+		local empty = Pedestals.display(nil, "Ana")
+		assert(empty.name == Pedestals.EMPTY_TEXT and empty.owner == "Dueño: Ana", "the empty sign names the owner")
+		assert(empty.mutation == "" and empty.weight == "", "and has no fish lines")
 	end,
 
 	credit_adds_whole_coins_and_refuses_bad_amounts = function()
