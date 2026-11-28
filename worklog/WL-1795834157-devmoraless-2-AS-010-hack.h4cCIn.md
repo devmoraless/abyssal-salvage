@@ -1,12 +1,13 @@
 # worklog/WL-1795834157-devmoraless-2-AS-010-hack.h4cCIn.md · AS-010
 
 ## Live summary
-- Done: Claim created; implementation pending
+- Done: lune run tests showcase exit 0 (5 passed); full smoke selene+stylua+lune run tests (87 passed)+rojo build exit 0; curve constants TO VALIDATE; ShowcaseService not run in the engine; one assertion added to a test before implementing (long id), none weakened · red at 68c9ad0: exit 1 (no assertion line recognized: the reviewer reads the log)
 - Decision: Own branch and worktree
 - Why: Parallel work without touching the main checkout
 - Failing: No validation run yet
 - Commands: `lune run tests showcase`
-- Next: pick the log curve and clamp in `tests/showcase.spec.luau` from the GDD weight ranges
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/8; run .uak/bin/smoke
 
 ## History
 - 1795834157 | CLAIMED | devmoraless-2 | claim; next: pick the log curve and clamp in `tests/showcase.spec.luau` from the GDD weight ranges | Harness: unknown | Model: unknown
+- 1795834292 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/8; evidence: lune run tests showcase exit 0 (5 passed); full smoke selene+stylua+lune run tests (87 passed)+rojo build exit 0; curve constants TO VALIDATE; ShowcaseService not run in the engine; one assertion added to a test before implementing (long id), none weakened · red at 68c9ad0: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
