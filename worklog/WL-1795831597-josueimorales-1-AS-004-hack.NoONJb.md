@@ -11,3 +11,4 @@
 ## History
 - 1795831597 | CLAIMED | josueimorales-1 | claim; next: run `/uak-design-lock` and propose 3 directions as Theme variants with screenshots | Harness: unknown | Model: unknown
 - 1795831698 | CLAIMED | josueimorales-1 | checkpoint; next: Sync AS-004 worktree in Studio, capture sonar/bitacora/astillero at both sizes, obtain selection, then implement kit and HUD | Harness: unknown | Model: unknown
+- 1795836594 | CLAIMED | david | handover; josueimorales-1 → devmoraless-1 by david | Harness: claude-code | Model: claude-sonnet-5-5
