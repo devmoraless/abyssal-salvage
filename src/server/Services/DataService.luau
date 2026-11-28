@@ -38,6 +38,9 @@ local loadedCallbacks: { (Player, Profile.PlayerData) -> () } = {}
 local shuttingDown = false
 -- Final saves in flight (PlayerRemoving and BindToClose share it): the server must not close before they land.
 local pendingReleases = 0
+-- Loads in flight too: a load that ends after BindToClose started would hold the lock for 10 minutes if the server
+-- closed first. It releases its own lock when it ends (shuttingDown), and BindToClose waits for it.
+local pendingLoads = 0
 
 -- The live profile of a player, or nil while it loads (or when the load failed and they are being kicked).
 function DataService.get(player: Player): Profile.PlayerData?
@@ -96,8 +99,10 @@ local function dropSession(player: Player, userId: number)
 end
 
 local function onPlayerAdded(player: Player)
+	pendingLoads += 1
 	local profile, reason =
 		store:load(player.UserId, { lockRetries = LOAD_LOCK_RETRIES, lockWait = LOAD_LOCK_WAIT_SECONDS })
+	pendingLoads -= 1
 	if player.Parent == nil or shuttingDown then
 		-- They left (or the server is closing) while the load was running: give the lock back instead of holding
 		-- it for 10 minutes.
@@ -162,7 +167,7 @@ local function onClose()
 	end
 	-- Wait for every final save in flight, the ones started here and the ones PlayerRemoving started earlier.
 	local startedAt = os.clock()
-	while pendingReleases > 0 and os.clock() - startedAt < SHUTDOWN_BUDGET_SECONDS do
+	while (pendingReleases > 0 or pendingLoads > 0) and os.clock() - startedAt < SHUTDOWN_BUDGET_SECONDS do
 		task.wait(0.1)
 	end
 end

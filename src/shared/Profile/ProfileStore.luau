@@ -43,6 +43,9 @@ function ProfileStore.new(config: Config): Store
 	)
 end
 
+-- A lock stamped this far ahead of our clock is not clock skew, it is a bad record.
+local FUTURE_LOCK_MARGIN_SECONDS = 600
+
 local function isFiniteNumber(value: any): boolean
 	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
@@ -97,11 +100,16 @@ function ProfileStore.load(self: Store, userId: number, opts: LoadOptions?): (Pr
 					failure = "unreadable"
 					return nil
 				end
-				-- Held (by anyone, this server included) and not stale: wait. A bad timestamp counts as stale, so a
-				-- corrupt record cannot lock a player out forever.
-				if old.lockedBy ~= nil then
+				-- Held (by anyone, this server included) and not stale: wait. A lock this very load wrote (its token)
+				-- is ours: the store may have applied the write and still reported an error, and the retry must not
+				-- be locked out by its own lock. A bad timestamp counts as stale, so a corrupt record cannot lock a
+				-- player out forever, and neither can one dated far ahead (a broken clock): a few minutes ahead is
+				-- ordinary clock skew between servers and is still honoured.
+				if old.lockedBy ~= nil and old.sessionId ~= token then
 					local lockedAt = old.lockedAt
-					local stale = not isFiniteNumber(lockedAt) or now - lockedAt >= lockTimeout
+					local stale = not isFiniteNumber(lockedAt)
+						or now - lockedAt >= lockTimeout
+						or lockedAt - now > FUTURE_LOCK_MARGIN_SECONDS
 					if not stale then
 						failure = "locked"
 						return nil

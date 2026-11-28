@@ -154,4 +154,25 @@ return {
 		assert(not refused.ok and refused.reason == "inventory_full", "even InfiniteStorage stops at the hard cap")
 		assert(Profile.HARD_INVENTORY_CAP >= 500, "the default hard cap is generous")
 	end,
+
+	migrate_refuses_inventory_entries_that_are_not_valid_fish = function()
+		local valid = { id = "ok", speciesId = "NeonRay", kg = 20, mutationId = "Normal", value = 55, caughtAt = 5 }
+		local p = Profile.migrate({ version = 1, inventory = { valid } })
+		assert(p ~= nil and #p.inventory == 1, "a valid fish loads")
+		local function broken(change: any): any
+			local fish = table.clone(valid)
+			for k, v in change do
+				fish[k] = if v == "REMOVE" then nil else v
+			end
+			return { version = 1, inventory = { fish } }
+		end
+		assert(Profile.migrate(broken({ kg = -3 })) == nil, "negative weight")
+		assert(Profile.migrate(broken({ kg = 0 / 0 })) == nil, "NaN weight")
+		assert(Profile.migrate(broken({ kg = math.huge })) == nil, "infinite weight")
+		assert(Profile.migrate(broken({ value = "free" })) == nil, "value that is not a number")
+		assert(Profile.migrate(broken({ speciesId = "REMOVE" })) == nil, "missing species")
+		assert(Profile.migrate(broken({ mutationId = "" })) == nil, "empty mutation")
+		assert(Profile.migrate(broken({ caughtAt = "yesterday" })) == nil, "caughtAt that is not a number")
+		assert(Profile.migrate(broken({ id = "REMOVE" })) == nil, "missing id")
+	end,
 }

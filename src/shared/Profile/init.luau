@@ -40,6 +40,22 @@ local function isFiniteNumber(value: any): boolean
 	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
 
+-- The one definition of a valid catch: addCatch checks a new one with it, and migrate checks every one already stored.
+local function isValidFish(fish: any): boolean
+	return type(fish) == "table"
+		and type(fish.id) == "string"
+		and fish.id ~= ""
+		and type(fish.speciesId) == "string"
+		and fish.speciesId ~= ""
+		and type(fish.mutationId) == "string"
+		and fish.mutationId ~= ""
+		and isFiniteNumber(fish.kg)
+		and fish.kg > 0
+		and isFiniteNumber(fish.value)
+		and fish.value >= 0
+		and isFiniteNumber(fish.caughtAt)
+end
+
 local TABLE_FIELDS = { "inventory", "records", "bestiary", "streak", "purchases", "stats" }
 
 -- Returns the profile of the current version, or nil and why. nil input is a brand new player.
@@ -110,8 +126,8 @@ function Profile.migrate(raw: any): (PlayerData?, string?)
 		end
 	end
 	for _, owned in current.inventory do
-		if type(owned) ~= "table" or type(owned.id) ~= "string" then
-			return nil, "inventory has an unusable entry"
+		if not isValidFish(owned) then
+			return nil, "inventory has an entry that is not a valid fish"
 		end
 	end
 	for _, entry in current.bestiary do
@@ -125,21 +141,6 @@ function Profile.migrate(raw: any): (PlayerData?, string?)
 		end
 	end
 	return current :: PlayerData, nil
-end
-
-local function isValidFish(fish: any): boolean
-	return type(fish) == "table"
-		and type(fish.id) == "string"
-		and fish.id ~= ""
-		and type(fish.speciesId) == "string"
-		and fish.speciesId ~= ""
-		and type(fish.mutationId) == "string"
-		and fish.mutationId ~= ""
-		and isFiniteNumber(fish.kg)
-		and fish.kg > 0
-		and isFiniteNumber(fish.value)
-		and fish.value >= 0
-		and isFiniteNumber(fish.caughtAt)
 end
 
 -- Puts a catch in the inventory and updates the record, the bestiary and the stats, all or nothing. The catch comes
