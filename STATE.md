@@ -1,17 +1,17 @@
 # STATE
 
 Phase: execution
-Updated: 1795836343
+Updated: 1795836453
 AVAILABLE: (22; last 12) ... AS-019 AS-020 AS-021 AS-022 AS-024 AS-025 AS-026 AS-027 AS-028 AS-029 AS-032 AS-033 
-CLAIMED: AS-004 AS-030 
+CLAIMED: AS-004 
 BLOCKED: -
-REVIEW: -
+REVIEW: AS-030 
 INTEGRATED: AS-001 AS-002 AS-003 AS-005 AS-006 AS-007 AS-010 AS-023 AS-031 
 CANCELLED: -
 
 Claims (first 24; status --task ID shows detail):
 AS-004 | CLAIMED | josueimorales-1 | until 1795846098
-AS-030 | CLAIMED | devmoraless-2 | until 1795850743
+AS-030 | REVIEW | devmoraless-2 | until 1795922853
 
 Blockers: BLOCKED tasks; use status --task ID --summary.
 Current decisions (last 5):
