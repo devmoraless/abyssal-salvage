@@ -4,6 +4,8 @@ State lives on the `claims` branch (`uak status`); this file holds only tasks. S
 (`spec.md` for the criteria, `plan.md` for the tree, data, remotes and threats). Game design: `docs/GDD.md`.
 Every service follows the service contract in `plan.md` (Priority, Init(deps), Start) and keeps its rules in a pure
 module under `src/shared/<Feature>/`, tested with Lune. Player-visible text is in Spanish.
+The map and the models are code; Roblox Studio (through its MCP server) is only for playing, reading the console and
+taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual task attaches those screenshots.
 
 ## AS-001 · Setup: toolchain, service loaders, CI and the publish script
 
@@ -50,15 +52,15 @@ module under `src/shared/<Feature>/`, tested with Lune. Player-visible text is i
 - **Estimate:** 45 min
 - **Rubric / Spec:** spec §Placeholders · GDD §4
 - **Depends on:** None
-- **Uses contract:** AS-002, AS-004
+- **Uses contract:** AS-002, AS-004, AS-023, AS-024, AS-025
 - **Paths:** src/shared/Assets/, tests/assets.spec.luau
 - **Freeze-Allowed:** no
 - **Acceptance:**
-  - `Assets.creature(speciesId)` returns a clone of `ReplicatedStorage.Assets.Creatures.<id>` or a placeholder Model with a PrimaryPart, a `HoldPoint` attachment and a BillboardGui with the name
+  - `Assets.creature(speciesId)` returns, in order: a clone of `ReplicatedStorage.Assets.Creatures.<id>`, the model coded in `src/shared/Models/` (AS-024), or a placeholder Model with a PrimaryPart, a `HoldPoint` attachment and a BillboardGui with the name
   - `Assets.harpoon(level)` returns the Tool or a placeholder Tool with a Handle and a `Tip` attachment
   - `Assets.map()` returns CentralRig, the 12 pedestals and the 3 zones (with `DepthTier`), building simple placeholders for whatever is missing
   - Colors come from `Theme.luau`
-- **Tests:** returns_the_real_model_when_it_exists, builds_a_placeholder_with_holdpoint_when_missing, builds_missing_zones_with_their_depth_tier, never_duplicates_an_existing_map_piece
+- **Tests:** returns_the_real_model_when_it_exists, prefers_the_coded_model_over_the_placeholder, builds_a_placeholder_with_holdpoint_when_missing, builds_missing_zones_with_their_depth_tier, never_duplicates_an_existing_map_piece
 - **Verify:** `lune run tests assets`
 - **Next step:** write the pure "what is missing" decision against a fake Instance tree in `tests/assets.spec.luau`
 
@@ -409,3 +411,60 @@ module under `src/shared/<Feature>/`, tested with Lune. Player-visible text is i
 - **Test-First:** no (docs)
 - **Verify:** `test -s docs/runbook.md && test -s docs/playtest.md`
 - **Next step:** list each spec criterion as a playtest step in `docs/playtest.md`
+
+## AS-023 · The map in code: CentralRig, pedestals, zones and the ocean
+
+- **Type:** feature
+- **Priority:** P0
+- **Estimate:** 120 min
+- **Rubric / Spec:** spec §Map and models · GDD §4 · `plan.md` §Map and models
+- **Depends on:** None
+- **Uses contract:** AS-002, AS-024
+- **Paths:** src/shared/MapLayout/, src/server/Services/MapService.luau, tests/maplayout.spec.luau, docs/screens/AS-023/
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - `MapLayout` holds the map as data: the CentralRig deck, the spawn, SellNPC, UpgradeNPC, GhostMerchantSpawn, GlobalTotem, ServerLeaderboard, `DisplayPedestals/Pedestal_1..12`, and `FishingZones/Arrecife|ZonaCrepuscular|Abismo` (invisible, CanCollide off, CanQuery on, `DepthTier` 1/2/3), every name exactly as in GDD §4
+  - `MapService` (Priority -1) builds `Workspace/Map` from it and fills the ocean with Terrain water around the rig; the zones get deeper farther from the rig
+  - NPCs are simple low-poly figures with a ProximityPrompt; the leaderboard Part has a SurfaceGui face
+  - Every zone edge is within a cast (65 studs) of the deck or the docks
+  - Screenshots from Studio play mode (PC 1280×720, phone 390×844) in `docs/screens/AS-023/`
+- **Tests:** layout_has_every_gdd_name, has_twelve_pedestals_that_do_not_overlap, zones_have_depth_tiers_one_to_three, every_zone_is_reachable_from_the_deck, spawn_is_on_the_rig
+- **Verify:** `lune run tests maplayout`
+- **Next step:** write `tests/maplayout.spec.luau` from the GDD §4 tree, then the layout table
+
+## AS-024 · Creature models in code (low-poly)
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 120 min
+- **Rubric / Spec:** spec §Map and models · GDD §3B, §4
+- **Depends on:** None
+- **Uses contract:** AS-002
+- **Paths:** src/shared/Models/Palette.luau, src/shared/Models/Creatures/, tests/creaturemodels.spec.luau, docs/screens/AS-024/
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - One builder per species (all 9), each returning a Model made of Parts and simple shapes, with a PrimaryPart and a `HoldPoint` attachment
+  - Each one reads as its creature at a glance (a lantern light on the LanternFish, wings on the NeonRay, crystal faces on the CrystalLeviathan…), with colors from `Palette.luau` and Neon or glass where the GDD suggests a glow
+  - Unscaled size grows with rarity, so the weight scaling in AS-010 starts from a sensible base
+  - A screenshot sheet of all 9 from Studio in `docs/screens/AS-024/`
+- **Tests:** every_species_has_a_model, every_model_has_primarypart_and_holdpoint, model_size_grows_with_rarity, parts_stay_under_the_budget
+- **Verify:** `lune run tests creaturemodels`
+- **Next step:** write the test over the 9 IDs from CreaturesConfig, then the LanternFish builder
+
+## AS-025 · Harpoon models in code (low-poly)
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 45 min
+- **Rubric / Spec:** spec §Map and models · GDD §3A, §4
+- **Depends on:** None
+- **Uses contract:** AS-002, AS-024
+- **Paths:** src/shared/Models/Harpoons/, tests/harpoonmodels.spec.luau, docs/screens/AS-025/
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - One Tool per level (1–5) with a `Handle` and a `Tip` attachment; each level clearly looks better than the last (rust → titanium → bioluminescent → quantum → void)
+  - Colors from `src/shared/Models/Palette.luau` (ask AS-024 for new entries)
+  - A screenshot of the five side by side in `docs/screens/AS-025/`
+- **Tests:** every_level_has_a_tool, every_tool_has_handle_and_tip
+- **Verify:** `lune run tests harpoonmodels`
+- **Next step:** write the test over levels 1–5 from EquipmentConfig

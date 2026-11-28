@@ -2,7 +2,7 @@
 
 One writer per shared file. Others ask the owner with `uak msg ID --kind request`. Patterns are relative, with no spaces; directories end in `/`.
 An owner is not a prerequisite for everyone: consumers work on published contracts and mocks. To transfer ownership, open a PR to main.
-The map (`Workspace/Map`) and the 3D models (`ReplicatedStorage/Assets`, `assets/*.rbxm`) belong to the human who builds them in Studio: agents never edit them.
+The map and the models are code (`src/shared/MapLayout/`, `src/shared/Models/`). Studio is only for looking and testing: nobody changes the game inside Studio (`docs/specs/001-abyssal-salvage-v1/plan.md` §Studio MCP).
 
 | Pattern | Owner task |
 |---|---|
@@ -23,3 +23,5 @@ The map (`Workspace/Map`) and the 3D models (`ReplicatedStorage/Assets`, `assets
 | src/shared/Theme.luau | AS-004 |
 | src/client/ui/kit/ | AS-004 |
 | docs/DESIGN.md | AS-004 |
+| src/shared/MapLayout/ | AS-023 |
+| src/shared/Models/Palette.luau | AS-024 |

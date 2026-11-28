@@ -8,6 +8,13 @@
         "uak-mcp"
       ],
       "timeout": 1200000
+    },
+    "roblox-studio": {
+      "command": "cmd.exe",
+      "args": [
+        "/c",
+        "scripts\\studio-mcp.cmd"
+      ]
     }
   }
 }

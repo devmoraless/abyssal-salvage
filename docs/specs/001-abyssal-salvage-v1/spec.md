@@ -74,6 +74,14 @@ catches, and a full server that stays smooth on a cheap phone.
 - When either player changes an offer, the server shall clear both confirmations; the swap shall happen only after both
   confirm the same offer, and it shall move both sides or neither.
 
+### Map and models (built in code)
+- When the server starts, it shall build `Workspace/Map` from a layout module: CentralRig with SellNPC, UpgradeNPC,
+  GhostMerchantSpawn, GlobalTotem and ServerLeaderboard; 12 pedestals; the three FishingZones with `DepthTier`; and an
+  ocean of Terrain water around the rig.
+- Every species and every harpoon level shall have a low-poly model built in code, with the PrimaryPart, `HoldPoint`
+  (creatures) or `Handle` and `Tip` (harpoons) the GDD contract names.
+- Where `ReplicatedStorage/Assets` already has a model, that model shall win over the coded one.
+
 ### Placeholders
 - If a model in `ReplicatedStorage/Assets` or a part of `Workspace/Map` is missing, the game shall build a clean
   placeholder (a Part or Model with a BillboardGui) so the game stays playable.
@@ -90,7 +98,8 @@ catches, and a full server that stays smooth on a cheap phone.
 ## Out of scope for v1
 - The VIP boat's driving: the pass is defined, but the boat itself waits for its model and a later spec.
 - Cross-server leaderboards: the podium is per server.
-- Map building and 3D models: a human does these in Studio (see `.uak/OWNERS.md`).
+- Detailed sculpted models: v1 builds the map and every model in code from Parts, Terrain and simple shapes
+  (low-poly). Better models can replace them later through `ReplicatedStorage/Assets` with no code change.
 
 ## Open questions
 - [ ] Which species are event-only during Crimson Tide (none are in the GDD table)? · answered by <human>

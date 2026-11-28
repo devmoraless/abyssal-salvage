@@ -27,9 +27,28 @@ can stand in for any of them in a test.
 or harpoon model returns a clean placeholder (a Part sized by type, with a BillboardGui naming it). A missing map piece
 (CentralRig, pedestals, zones) is built as a simple dev map, so the game is playable from the first minute.
 
-### Map and models
-The map and the 3D models are binary and built by a human in Studio. They are saved as `assets/*.rbxm` with one owner
-each, or kept in the test place. Agents never edit them; they code against the paths in GDD §4.
+### Map and models: in code, checked in Studio
+The human only supervises, so the map and the models are code, not hand-built Studio files:
+- `src/shared/MapLayout/` holds the map as data (sizes, positions, names from GDD §4); `MapService` (Priority -1, before
+  every other service) builds `Workspace/Map` and the Terrain ocean from it when the server starts.
+- `src/shared/Models/` builds every creature and harpoon from Parts and simple shapes (low-poly). Its art colors sit in
+  `src/shared/Models/Palette.luau`, each line marked `-- design-lint: ok (art palette, not UI)`.
+- Lookup order for a model: `ReplicatedStorage/Assets` (a better model someone adds later) → the coded model → the
+  placeholder from `src/shared/Assets/`.
+
+Everything stays text in Git, so it is reviewed, merged and rolled back like any code, and Lune tests the layout.
+
+### Studio MCP: seeing and testing
+Roblox Studio's built-in MCP server (`StudioMCP.exe`, enabled in Studio under Assistant → Manage MCP Servers) is
+configured in `.mcp.json` as `roblox-studio`. Agents use it to run the game, read the console, run Luau and take
+screenshots. Rules:
+- Studio is a view, never the source: an agent never changes `Workspace`, scripts or Instances inside Studio, by hand
+  or with `execute_luau`. Every change is a `.luau` file synced by Rojo. Luau run in Studio only reads or tests.
+- One Studio serves one agent at a time (Studio connects to one `rojo serve` port). Before using it, an agent sends
+  `uak msg --kind request "studio: AS-NNN"` and says when it is done.
+- Every visual task closes with screenshots taken through the MCP in play mode, at PC 1280×720 and phone 390×844, saved
+  under `docs/screens/AS-NNN/` and attached to the PR.
+- Nobody publishes from Studio. Saving the place is fine; publishing stays a human step.
 
 ## Data and migrations
 Profile v1, owned by `src/shared/Profile/` and `DataService`:
@@ -106,4 +125,4 @@ by a human. Rollback: republish the previous place version from the version hist
 No paid infrastructure: Roblox hosts servers and DataStores. The limit to watch is the DataStore request budget.
 
 ## Tasks
-AS-001 … AS-022 in `.uak/TASKS.md`. Each starts with a failing Lune test, except the design lock and docs.
+AS-001 … AS-025 in `.uak/TASKS.md`. Each starts with a failing Lune test, except the design lock and docs.
