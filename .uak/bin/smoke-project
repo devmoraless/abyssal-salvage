@@ -4,4 +4,4 @@ set -u
 set -o pipefail
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root" || exit 2
-exec bash -c selene\ src\ \&\&\ stylua\ --check\ src\ tests\ \&\&\ lune\ run\ tests\ \&\&\ rojo\ build\ -o\ build/game.rbxl
+exec bash -c selene\ src\ \&\&\ stylua\ --check\ src\ tests\ \&\&\ lune\ run\ tests\ \&\&\ mkdir\ -p\ build\ \&\&\ rojo\ build\ -o\ build/game.rbxl
