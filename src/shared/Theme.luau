@@ -99,7 +99,7 @@ Theme.variants = {
 	},
 	-- A captain's logbook: ink-blue paper, brass trim, a serif for titles, squarer corners.
 	bitacora = {
-		label = "Bitacora",
+		label = "Bitácora",
 		idea = "Captain's logbook: ink-blue paper, brass trim, a serif for titles, squarer corners.",
 		color = {
 			bg = Color3.fromRGB(19, 24, 38),

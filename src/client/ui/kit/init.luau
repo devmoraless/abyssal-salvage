@@ -46,8 +46,10 @@ function Kit.create(deps: Deps)
 		make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
 	end
 
+	-- A UIStroke inside a TextButton or TextLabel outlines the TEXT by default (Contextual). Border makes it draw the
+	-- edge of the box, which is what every panel and button here wants.
 	local function outline(parent: any, tint: any, thickness: number)
-		make("UIStroke", { Color = tint, Thickness = thickness }, parent)
+		make("UIStroke", { Color = tint, Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, parent)
 	end
 
 	local function pad(parent: any, amount: number)
