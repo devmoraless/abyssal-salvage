@@ -6,7 +6,7 @@
 - Why: formal security review found every honest cast refused; tests only used tables
 - Failing: none open
 - Commands: lune run tests fishing; selene src && stylua --check src tests && lune run tests && mkdir -p build && rojo build -o build/game.rbxl
-- Next: re-review by security-reviewer then david-r, owner decides on the difficulty leak, merge PR #6, uak integrate AS-007; AS-023 has a stylua formatting nit left in its worktree
+- Next: Integrated in main: 2dedd3e3343eb73c096106d68e30b2353bab7c9a (recorded by devmoraless-1)
 
 ## History
 - 1795832404 | CLAIMED | devmoraless-1 | claim; next: write the state machine transitions in `tests/fishing.spec.luau` | Harness: unknown | Model: unknown
@@ -19,3 +19,4 @@
 - 1795833573 | REVIEW | devmoraless-1 | checkpoint; next: re-review by security-reviewer then david-r, owner decides on the difficulty leak, merge PR #6, uak integrate AS-007; AS-023 has a stylua formatting nit left in its worktree | Harness: unknown | Model: unknown
 - 1795833691 | REVIEW | david-r | review; approve; SHA 268c01d0a5d898ec5bde279b89dd1b3dcb286ca3; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
 - 1795833845 | REVIEW | devmoraless-1 | pending decision AS-007-1795833845; option: Merge as is; the bite difficulty still identifies the species and cancelling after a bite is free. Follow-up task after the merge: banded difficulty per rarity tier and/or a recast cooldown after a cancel from the bite state; Why: The owner chose option A. Both reviewers agree it is an economy and monetization risk, not a server-integrity one; monetization IDs are still 0 so no revenue is exposed yet | Harness: unknown | Model: unknown
+- 1795834041 | INTEGRATED | devmoraless-1 | integrate; recorded by devmoraless-1; PR https://github.com/devmoraless/abyssal-salvage/pull/6; merged 2dedd3e3343eb73c096106d68e30b2353bab7c9a; proof ancestry | Harness: unknown | Model: unknown
