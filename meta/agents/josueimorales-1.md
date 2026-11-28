@@ -1,11 +1,11 @@
 # josueimorales-1
 Agent: josueimorales-1
 Started: 1795831597
-Events: 1
-Events-Since-Checkpoint: 1
-Checkpoints: 0
+Events: 2
+Events-Since-Checkpoint: 0
+Checkpoints: 1
 Sessions: 1
-Last-Checkpoint: 0
+Last-Checkpoint: 1795831698
 Human: JosueIMorales
 Last-Session: josueimorales-1-1795831592
-Updated: 1795831597
+Updated: 1795831698
