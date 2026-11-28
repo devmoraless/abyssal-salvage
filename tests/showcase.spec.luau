@@ -1,4 +1,5 @@
 --!strict
+local roblox = require("@lune/roblox")
 local Showcase = require("../src/shared/Showcase")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
 local MutationsConfig = require("../src/shared/Config/MutationsConfig")
@@ -124,5 +125,82 @@ return {
 		)
 		local budget = Showcase.RATE_LIMITS.CarryCatch
 		assert(budget ~= nil and budget.calls > 0 and budget.window > 0, "CarryCatch needs a budget")
+	end,
+
+	keep_refuses_seats_spawns_and_trusses = function()
+		-- These are BaseParts, so a "BasePart is fine" rule keeps them. An engine test on 2026-11-28 showed a Seat
+		-- surviving a carried model's sanitizer for exactly that reason.
+		for _, className in { "Seat", "VehicleSeat", "SpawnLocation", "TrussPart" } do
+			local instance = roblox.Instance.new(className)
+			assert(instance:IsA("BasePart"), className .. " is a BasePart: that is why it needs its own rule")
+			assert(Showcase.keep(instance) == false, className .. " must not be kept on a carried model")
+		end
+	end,
+
+	keep_refuses_scripts_forces_humanoids_and_prompts = function()
+		for _, className in
+			{
+				"Script",
+				"LocalScript",
+				"ModuleScript",
+				"BodyVelocity",
+				"BodyPosition",
+				"VectorForce",
+				"LinearVelocity",
+				"AlignPosition",
+				"Humanoid",
+				"ClickDetector",
+				"ProximityPrompt",
+				"Weld",
+				"WeldConstraint",
+				"Tool",
+				"Accessory",
+				"Actor",
+				"Sound",
+			}
+		do
+			local instance = roblox.Instance.new(className)
+			assert(Showcase.keep(instance) == false, className .. " must not be kept on a carried model")
+		end
+	end,
+
+	keep_keeps_what_a_creature_needs = function()
+		for _, className in
+			{
+				"Model",
+				"Folder",
+				"Part",
+				"MeshPart",
+				"WedgePart",
+				"Attachment",
+				"SpecialMesh",
+				"Decal",
+				"Texture",
+				"BillboardGui",
+				"TextLabel",
+				"UICorner",
+				"ParticleEmitter",
+				"PointLight",
+				"Highlight",
+				"Beam",
+				"Trail",
+				"StringValue",
+			}
+		do
+			local instance = roblox.Instance.new(className)
+			assert(Showcase.keep(instance) == true, className .. " is part of a creature and must be kept")
+		end
+		-- The placeholder of src/shared/Assets: a Part with a HoldPoint and a name tag.
+		local part = roblox.Instance.new("Part")
+		local hold = roblox.Instance.new("Attachment")
+		hold.Name = "HoldPoint"
+		hold.Parent = part
+		local gui = roblox.Instance.new("BillboardGui")
+		gui.Parent = part
+		local label = roblox.Instance.new("TextLabel")
+		label.Parent = gui
+		for _, descendant in part:GetDescendants() do
+			assert(Showcase.keep(descendant) == true, descendant.ClassName .. " of the placeholder must be kept")
+		end
 	end,
 }

@@ -49,41 +49,11 @@ local function clearVisual(player: Player)
 	end
 end
 
--- A carried model may only hold what a creature needs. Anything else a content mistake could put in it (a Script that
--- would run in Workspace, a LocalScript that would run on the carrier's client, a force that pushes the carrier, a
--- Seat, a Humanoid, a ClickDetector) is destroyed before the model goes near a character. Existing welds go too: the
--- model is welded again below, and a stray weld could pull it toward parts outside it.
-local ALLOWED_CLASSES = {
-	"Model",
-	"Folder",
-	"BasePart",
-	"Attachment",
-	"DataModelMesh",
-	"Decal",
-	"Texture",
-	"SurfaceAppearance",
-	"BillboardGui",
-	"GuiObject",
-	"UIBase",
-	"ParticleEmitter",
-	"Light",
-	"Highlight",
-	"Beam",
-	"Trail",
-	"ValueBase",
-}
-
+-- Destroys everything in the model that Showcase.keep refuses, before the model goes near a character.
 local function sanitize(model: Model)
 	local doomed: { Instance } = {}
 	for _, descendant in model:GetDescendants() do
-		local allowed = false
-		for _, className in ALLOWED_CLASSES do
-			if descendant:IsA(className) then
-				allowed = true
-				break
-			end
-		end
-		if not allowed then
+		if not Showcase.keep(descendant) then
 			table.insert(doomed, descendant)
 		end
 	end
