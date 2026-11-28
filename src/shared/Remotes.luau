@@ -1,11 +1,69 @@
 --!strict
 -- Owner: the contracts task. Declare every remote here; the server creates them, the client waits for them.
 -- A new or changed remote is a contract change: uak msg impact:ID --kind contract "what changed · what to do".
+-- Source: plan.md section Contracts. Payloads are validated on the server (types, ranges, RateLimit, ownership).
+--   C2S      client asks, the server validates.
+--   S2C      server tells one client.
+--   S2C_ALL  server tells every client.
+-- Trade payloads are defined by the trade task (AS-020).
 local Remotes = {
 	events = {
-		-- RequestAttack = "RequestAttack",
+		RequestCast = "RequestCast", -- C2S point: Vector3
+		BiteTriggered = "BiteTriggered", -- S2C { difficulty: number, speciesId: string? }
+		SubmitExtraction = "SubmitExtraction", -- C2S none: the server already knows the catch
+		CancelFishing = "CancelFishing", -- C2S none
+		CatchRevealed = "CatchRevealed", -- S2C { fish: FishInstance, isRecord: boolean }
+		GlobalAnnouncement = "GlobalAnnouncement", -- S2C_ALL { text: string, mutationId: string? }
+		SellCatch = "SellCatch", -- C2S fishId: string
+		SellAll = "SellAll", -- C2S none
+		UpgradeHarpoon = "UpgradeHarpoon", -- C2S none
+		CarryCatch = "CarryCatch", -- C2S fishId: string? (nil = stop carrying)
+		ClaimPedestal = "ClaimPedestal", -- C2S pedestalIndex: number
+		ReleasePedestal = "ReleasePedestal", -- C2S pedestalIndex: number
+		ActivateTotem = "ActivateTotem", -- C2S none
+		EventStateChanged = "EventStateChanged", -- S2C_ALL ServerEventState
+		LeaderboardUpdated = "LeaderboardUpdated", -- S2C_ALL { top: { { name, speciesId, kg, mutationId } } }
+		ProfileUpdated = "ProfileUpdated", -- S2C the profile fields the UI shows
+		ClaimDailyStreak = "ClaimDailyStreak", -- C2S none
+		BuyMerchantItem = "BuyMerchantItem", -- C2S itemId: string
+		TradeRequest = "TradeRequest", -- C2S see AS-020
+		TradeRespond = "TradeRespond", -- C2S see AS-020
+		TradeSetOffer = "TradeSetOffer", -- C2S see AS-020
+		TradeConfirm = "TradeConfirm", -- C2S see AS-020
+		TradeCancel = "TradeCancel", -- C2S see AS-020
+		TradeStateChanged = "TradeStateChanged", -- S2C the trade's state
 	},
-	functions = {},
+	-- RemoteFunctions: the client asks for a snapshot, the server answers (never trust what the client sends back).
+	functions = {
+		GetProfile = "GetProfile", -- none -> profile snapshot
+		GetBestiary = "GetBestiary", -- none -> bestiary snapshot
+	},
+	direction = {
+		RequestCast = "C2S",
+		BiteTriggered = "S2C",
+		SubmitExtraction = "C2S",
+		CancelFishing = "C2S",
+		CatchRevealed = "S2C",
+		GlobalAnnouncement = "S2C_ALL",
+		SellCatch = "C2S",
+		SellAll = "C2S",
+		UpgradeHarpoon = "C2S",
+		CarryCatch = "C2S",
+		ClaimPedestal = "C2S",
+		ReleasePedestal = "C2S",
+		ActivateTotem = "C2S",
+		EventStateChanged = "S2C_ALL",
+		LeaderboardUpdated = "S2C_ALL",
+		ProfileUpdated = "S2C",
+		ClaimDailyStreak = "C2S",
+		BuyMerchantItem = "C2S",
+		TradeRequest = "C2S",
+		TradeRespond = "C2S",
+		TradeSetOffer = "C2S",
+		TradeConfirm = "C2S",
+		TradeCancel = "C2S",
+		TradeStateChanged = "S2C",
+	},
 }
 
 return Remotes
