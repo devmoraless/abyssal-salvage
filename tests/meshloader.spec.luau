@@ -124,6 +124,23 @@ return {
 		assert(l.creature("Harpoon_2") == nil, "an id of another kind does not load as a creature")
 	end,
 
+	the_shipped_manifest_is_valid_and_starts_with_an_approved_sample = function()
+		local shipped = require("../src/shared/Models/Generated")
+		local approvedCount = 0
+		for id, e in shipped do
+			local ok, reason = MeshLoader.validate(id, e)
+			assert(ok, tostring(reason))
+			if e.status == "approved" then
+				approvedCount += 1
+			end
+		end
+		assert(approvedCount >= 1, "the sample must be an approved entry")
+		assert(shipped.LanternFish ~= nil and shipped.LanternFish.status == "approved", "the sample is the LanternFish")
+		local l = loader(shipped)
+		local model = l.creature("LanternFish")
+		assert(model ~= nil and model.PrimaryPart ~= nil, "the shipped sample builds a creature")
+	end,
+
 	props_are_models_without_holdpoint = function()
 		local l = loader({ Anchor = entry({ kind = "prop" }) })
 		local model = l.prop("Anchor")
