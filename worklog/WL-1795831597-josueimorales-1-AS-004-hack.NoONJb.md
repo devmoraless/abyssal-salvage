@@ -1,15 +1,16 @@
 # worklog/WL-1795831597-josueimorales-1-AS-004-hack.NoONJb.md · AS-004
 
 ## Live summary
-- Done: Three local Studio HUD prototypes and preview instructions; design-lint passes
-- Decision: No visual direction selected
-- Why: Human selection requires desktop and phone Studio captures
-- Failing: Studio MCP not available in this session; affected smoke reported PRODUCT_UNVERIFIED
-- Commands: bash .uak/bin/design-lint; bash .uak/bin/smoke --affected
-- Next: Sync AS-004 worktree in Studio, capture sonar/bitacora/astillero at both sizes, obtain selection, then implement kit and HUD
+- Done: Theme with 3 directions (sonar, bitacora, astillero) and the GDD mutation colors; kit (Button, Panel, Label, ProgressBar, Toasts, Modal, Screen); HUD shell with coins, harpoon, zone and an event banner slot; HudController; 8 specs; design-lint PASS; smoke 101
+- Decision: Directions are Theme variants switched in place by Theme.select; the human picks from Studio captures, then the other two are deleted
+- Why: AS-004 needs a human to pick the look; Josue's 3 prototypes were only on his machine and were never pushed, so this restarts from his three names
+- Failing: none open; captures at 620x660, the MCP cannot set a resolution
+- Commands: bash .uak/bin/design-lint; lune run tests; selene src && stylua --check src tests && rojo build
+- Next: serve this worktree to the user's Studio, capture the HUD and the kit in the 3 directions, the human picks, delete the other variants, write docs/DESIGN.md, PR
 
 ## History
 - 1795831597 | CLAIMED | josueimorales-1 | claim; next: run `/uak-design-lock` and propose 3 directions as Theme variants with screenshots | Harness: unknown | Model: unknown
 - 1795831698 | CLAIMED | josueimorales-1 | checkpoint; next: Sync AS-004 worktree in Studio, capture sonar/bitacora/astillero at both sizes, obtain selection, then implement kit and HUD | Harness: unknown | Model: unknown
 - 1795836594 | CLAIMED | david | handover; josueimorales-1 → devmoraless-1 by david | Harness: claude-code | Model: claude-sonnet-5-5
 - 1795836632 | CLAIMED | devmoraless-1 | claim resumed in a new worktree | Harness: unknown | Model: unknown
+- 1795837115 | CLAIMED | devmoraless-1 | checkpoint; next: serve this worktree to the user's Studio, capture the HUD and the kit in the 3 directions, the human picks, delete the other variants, write docs/DESIGN.md, PR | Harness: unknown | Model: unknown
