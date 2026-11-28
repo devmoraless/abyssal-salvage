@@ -1,7 +1,7 @@
 # STATE
 
 Phase: execution
-Updated: 1795844418
+Updated: 1795844602
 AVAILABLE: (21; last 12) ... AS-020 AS-021 AS-022 AS-024 AS-025 AS-026 AS-027 AS-028 AS-032 AS-033 AS-036 AS-037 
 CLAIMED: AS-035 
 BLOCKED: -
@@ -14,11 +14,11 @@ AS-035 | CLAIMED | devmoraless-1 | until 1795858818
 
 Blockers: BLOCKED tasks; use status --task ID --summary.
 Current decisions (last 5):
-- 1795837115 | AS-004 | Directions are Theme variants switched in place by Theme.select; the human picks from Studio captures, then the other two are deleted | Why: AS-004 needs a 
 - 1795841400 | allow | david | test change: AS-034 | Why: old expectation was the defect
 - 1795842758 | AS-029 | Cooldown check sits right after busy in Fishing.cast; added read-only Fishing.cooldown(key) and retryAfter in the refusal; leave clears the cooldown | Why: 
 - 1795843479 | AS-014 | endsAt on Workspace:GetServerTimeNow; summon never moves the 30 min grid and stacks 10 min without cap; reds mixed from Theme.color.danger, no Color3 litera
 - 1795844418 | AS-035 | Stopped before writing code: existing test remotes_match_the_plan_table pins exactly 24 RemoteEvents, so declaring CastRefused breaks it; tests only grow, a
+- 1795844602 | allow | david | test change: AS-035 | Why: CastRefused is a new remote: add it to the pinned list in remotes_match_the_plan_table. Also in scope, by the human: after
 
 Global next step: available P0; else review PRs, tests, demo, rehearsal.
 Why: bounded snapshot to resume without rereading history.
