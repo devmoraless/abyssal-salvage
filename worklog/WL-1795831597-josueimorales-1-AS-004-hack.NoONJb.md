@@ -1,12 +1,12 @@
 # worklog/WL-1795831597-josueimorales-1-AS-004-hack.NoONJb.md · AS-004
 
 ## Live summary
-- Done: Theme with 3 directions (sonar, bitacora, astillero) and the GDD mutation colors; kit (Button, Panel, Label, ProgressBar, Toasts, Modal, Screen); HUD shell with coins, harpoon, zone and an event banner slot; HudController; 8 specs; design-lint PASS; smoke 101
+- Done: design-lint exit 0 (DESIGN_LINT_PASS); full smoke selene+stylua+lune run tests (102 passed)+rojo build exit 0; the owner picked Sonar from three directions in Studio; HUD, kit and layout checked in the engine; narrow-screen and stroke bugs found and fixed; captures are a simulation at 620x660, no real phone capture
 - Decision: Directions are Theme variants switched in place by Theme.select; the human picks from Studio captures, then the other two are deleted
 - Why: AS-004 needs a human to pick the look; Josue's 3 prototypes were only on his machine and were never pushed, so this restarts from his three names
 - Failing: none open; captures at 620x660, the MCP cannot set a resolution
 - Commands: bash .uak/bin/design-lint; lune run tests; selene src && stylua --check src tests && rojo build
-- Next: serve this worktree to the user's Studio, capture the HUD and the kit in the 3 directions, the human picks, delete the other variants, write docs/DESIGN.md, PR
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/12; run .uak/bin/smoke
 
 ## History
 - 1795831597 | CLAIMED | josueimorales-1 | claim; next: run `/uak-design-lock` and propose 3 directions as Theme variants with screenshots | Harness: unknown | Model: unknown
@@ -14,3 +14,4 @@
 - 1795836594 | CLAIMED | david | handover; josueimorales-1 → devmoraless-1 by david | Harness: claude-code | Model: claude-sonnet-5-5
 - 1795836632 | CLAIMED | devmoraless-1 | claim resumed in a new worktree | Harness: unknown | Model: unknown
 - 1795837115 | CLAIMED | devmoraless-1 | checkpoint; next: serve this worktree to the user's Studio, capture the HUD and the kit in the 3 directions, the human picks, delete the other variants, write docs/DESIGN.md, PR | Harness: unknown | Model: unknown
+- 1795837980 | REVIEW | devmoraless-1 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/12; evidence: design-lint exit 0 (DESIGN_LINT_PASS); full smoke selene+stylua+lune run tests (102 passed)+rojo build exit 0; the owner picked Sonar from three directions in Studio; HUD, kit and layout checked in the engine; narrow-screen and stroke bugs found and fixed; captures are a simulation at 620x660, no real phone capture; reviewer: - | Harness: unknown | Model: unknown
