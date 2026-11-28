@@ -214,8 +214,11 @@ return {
 		assert(at(0, -2, -64) == 1, "just past the Reef's near edge")
 		assert(at(0, -2, -214) == 2, "the Twilight belt is zone 2")
 		assert(at(0, -2, -318) == 3, "the Abyss is zone 3")
-		assert(at(0, -2, -55) == nil, "the water between the deck and the Reef is in no zone")
-		assert(at(60, -2, -35) == nil, "nor the water beside the platform")
+		assert(
+			at(0, -2, -55) == 1,
+			"the water right in front of the deck is the Reef (AS-034: it used to be in no zone)"
+		)
+		assert(at(60, -2, -35) == 1, "and so is the water beside the platform (AS-034)")
 		assert(at(0, -2, -162) == nil, "nor the gap between two belts")
 		assert(at(400, -2, -100) == nil, "nor water far to the side")
 		assert(at(0, 3, -100) == nil, "a point above the water (on the dock, say) is not a fishing point")

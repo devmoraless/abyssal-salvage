@@ -70,7 +70,11 @@ local MapLayout = {
 	-- Invisible, CanCollide off, CanQuery on, with the DepthTier attribute (1 Reef, 2 Twilight, 3 Abyss). Tops at y = 0
 	-- so the water surface (y = -2) is inside them: that is where a cast lands.
 	zones = {
-		{ name = "Arrecife", tier = 1, center = v(0, -31, -110), size = v(300, 62, 100) },
+		-- The Reef is the sea AROUND the platform: from the 4 stud strip before the Twilight belt (z = -160) to well behind
+		-- the deck (z = 120), 300 wide. A cast reaches 65 studs, so this covers the water beside and behind the platform
+		-- and both sides of the dock. It used to start 10 studs off the deck edge, which left the water that looks the most
+		-- fishable in no zone at all (the server refuses a cast there without a word).
+		{ name = "Arrecife", tier = 1, center = v(0, -31, -20), size = v(300, 62, 280) },
 		{ name = "ZonaCrepuscular", tier = 2, center = v(0, -31, -214), size = v(300, 62, 100) },
 		{ name = "Abismo", tier = 3, center = v(0, -31, -318), size = v(300, 62, 100) },
 	} :: { Zone },
