@@ -1,0 +1,24 @@
+# Built by uak deploy · OPT-IN: rename to roblox-publish-test.yml only after a human adds the repo secrets
+# ROBLOX_API_KEY and ROBLOX_TEST_PLACE_ID. It publishes the TEST place on every push to main; never the live place.
+name: publish test place
+on:
+  push:
+    branches: [main]
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: roblox-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rojo (pin the version your rokit.toml uses)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROJO_TAG: v7.4.4
+        run: |
+          gh release download "$ROJO_TAG" -R rojo-rbx/rojo --pattern '*linux-x86_64.zip' -O rojo.zip
+          unzip -q rojo.zip -d "$HOME/.rojo" && echo "$HOME/.rojo" >> "$GITHUB_PATH"
+      - run: bash scripts/publish-place.sh
+        env:
+          UAK_HUMAN: ci
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          ROBLOX_TEST_PLACE_ID: ${{ secrets.ROBLOX_TEST_PLACE_ID }}
