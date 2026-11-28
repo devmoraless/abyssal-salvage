@@ -221,4 +221,27 @@ return {
 		)
 		assert(HudStrings.zoneAt(MapLayout, 900, 900) == "Mar abierto", "far from everything")
 	end,
+
+	text_shrinks_and_wide_pieces_give_way_on_a_narrow_screen = function()
+		local kit, gui = newKit()
+		local fitted = kit.Label({ text = "$ 123.456", size = "title", fit = true, parent = gui })
+		assert(fitted.TextScaled == true, "a fitted label shrinks its text")
+		local limit = fitted:FindFirstChildOfClass("UITextSizeConstraint")
+		assert(limit ~= nil and limit.MaxTextSize == 24, "but never grows past its token size")
+		assert(kit.Label({ text = "x", parent = gui }).TextScaled == false, "an ordinary label is not scaled")
+		-- Toasts and modals take the width they have, up to Theme.hud.bannerWidth: a phone held upright is only about
+		-- 333 design pixels wide, and a fixed 360 px banner was cut off at both sides.
+		local toasts = kit.Toasts({ parent = gui })
+		assert(
+			toasts.Host.Size.X.Scale == 1 and toasts.Host.Size.X.Offset < 0,
+			"the toast stack fills the width minus a margin"
+		)
+		local toastLimit = toasts.Host:FindFirstChildOfClass("UISizeConstraint")
+		assert(toastLimit ~= nil and toastLimit.MaxSize.X == 360, "up to the banner width")
+		local modal = kit.Modal({ title = "t", buttons = {}, parent = gui })
+		local panel = modal.Root:FindFirstChild("Panel")
+		assert(panel.Size.X.Scale == 1 and panel.Size.X.Offset < 0, "a modal fills the width minus a margin")
+		local panelLimit = panel:FindFirstChildOfClass("UISizeConstraint")
+		assert(panelLimit ~= nil and panelLimit.MaxSize.X == 360, "up to the banner width")
+	end,
 }

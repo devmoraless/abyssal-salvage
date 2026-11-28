@@ -75,16 +75,19 @@ function Kit.create(deps: Deps)
 	end
 
 	-- Text. size: small | body | title | display. tone: any key of Theme.color. font: title | body | number.
-	function kit.Label(opts: {
-		text: string,
-		size: string?,
-		tone: string?,
-		font: string?,
-		align: string?,
-		name: string?,
-		wrap: boolean?,
-		parent: any?,
-	})
+	function kit.Label(
+		opts: {
+			text: string,
+			size: string?,
+			tone: string?,
+			font: string?,
+			align: string?,
+			name: string?,
+			wrap: boolean?,
+			fit: boolean?, -- shrink the text to the box instead of overflowing it
+			parent: any?,
+		}
+	)
 		local textSize = theme.textSize[opts.size or "body"]
 		local label = make("TextLabel", {
 			Name = opts.name or "Label",
@@ -97,6 +100,10 @@ function Kit.create(deps: Deps)
 			TextXAlignment = Enum.TextXAlignment[opts.align or "Left"],
 			TextWrapped = opts.wrap == true,
 		}, opts.parent)
+		if opts.fit == true then
+			label.TextScaled = true
+			make("UITextSizeConstraint", { MaxTextSize = textSize, MinTextSize = 10 }, label)
+		end
 		if opts.wrap == true then
 			label.AutomaticSize = Enum.AutomaticSize.Y
 			label.Size = UDim2.fromScale(1, 0)
@@ -221,9 +228,10 @@ function Kit.create(deps: Deps)
 			BackgroundTransparency = 1,
 			AnchorPoint = env.Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0, opts.top or 120),
-			Size = UDim2.fromOffset(theme.hud.bannerWidth, 0),
+			Size = UDim2.new(1, -theme.spacing.lg * 2, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 		}, opts.parent)
+		make("UISizeConstraint", { MaxSize = env.Vector2.new(theme.hud.bannerWidth, math.huge) }, host)
 		make("UIListLayout", { Padding = UDim.new(0, theme.spacing.sm), SortOrder = Enum.SortOrder.LayoutOrder }, host)
 		local toasts = { Host = host }
 		local order = 0
@@ -277,11 +285,12 @@ function Kit.create(deps: Deps)
 		}, opts.parent)
 		local panel = kit.Panel({
 			title = opts.title,
-			size = UDim2.fromOffset(360, 0),
+			size = UDim2.new(1, -theme.spacing.lg * 2, 0, 0),
 			position = UDim2.fromScale(0.5, 0.5),
 			parent = overlay,
 		})
 		panel.AnchorPoint = env.Vector2.new(0.5, 0.5)
+		make("UISizeConstraint", { MaxSize = env.Vector2.new(theme.hud.bannerWidth, math.huge) }, panel)
 		if opts.body then
 			kit.Label({ text = opts.body, tone = "textMuted", wrap = true, name = "Body", parent = panel })
 		end

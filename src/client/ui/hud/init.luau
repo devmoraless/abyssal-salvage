@@ -66,6 +66,7 @@ function HUD.Open()
 	})
 	local coinsLabel = kit.Label({
 		text = Strings.coins(0),
+		fit = true,
 		size = "title",
 		font = "number",
 		align = "Center",
@@ -83,6 +84,7 @@ function HUD.Open()
 	harpoonChip.LayoutOrder = 2
 	local harpoonLabel = kit.Label({
 		text = Strings.harpoonChip(1),
+		fit = true,
 		font = "title",
 		align = "Center",
 		name = "Value",
@@ -116,7 +118,10 @@ function HUD.Open()
 	bannerSlot.BackgroundTransparency = 1
 	bannerSlot.AnchorPoint = Vector2.new(0.5, 0)
 	bannerSlot.Position = UDim2.new(0.5, 0, 0, bannerY)
-	bannerSlot.Size = UDim2.fromOffset(hud.bannerWidth, hud.rowHeight)
+	bannerSlot.Size = UDim2.new(1, -margin * 2, 0, hud.rowHeight)
+	local bannerLimit = Instance.new("UISizeConstraint")
+	bannerLimit.MaxSize = Vector2.new(hud.bannerWidth, hud.rowHeight)
+	bannerLimit.Parent = bannerSlot
 	bannerSlot.Parent = screen.Gui
 
 	-- Toasts go below the banner slot.
