@@ -1,12 +1,13 @@
 # worklog/WL-1795833288-devmoraless-2-AS-023-hack.5BkSFt.md · AS-023
 
 ## Live summary
-- Done: Claim created; implementation pending
+- Done: lune run tests maplayout exit 0 (7 passed); full smoke selene+stylua+lune run tests (65 passed)+rojo build exit 0; geometry asserted by tests; screenshots NOT done (needs a human Rojo connection to Studio); MapService and the Terrain fill not run in the engine · red at a463320: exit 1 (no assertion line recognized: the reviewer reads the log)
 - Decision: Own branch and worktree
 - Why: Parallel work without touching the main checkout
 - Failing: No validation run yet
 - Commands: `lune run tests maplayout`
-- Next: write `tests/maplayout.spec.luau` from the GDD §4 tree, then the layout table
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/7; run .uak/bin/smoke
 
 ## History
 - 1795833288 | CLAIMED | devmoraless-2 | claim; next: write `tests/maplayout.spec.luau` from the GDD §4 tree, then the layout table | Harness: unknown | Model: unknown
+- 1795833623 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/7; evidence: lune run tests maplayout exit 0 (7 passed); full smoke selene+stylua+lune run tests (65 passed)+rojo build exit 0; geometry asserted by tests; screenshots NOT done (needs a human Rojo connection to Studio); MapService and the Terrain fill not run in the engine · red at a463320: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
