@@ -244,4 +244,49 @@ return {
 		local q = w.server("A"):load(6)
 		assert(q ~= nil and q.coins == 4, "so is one that never expires")
 	end,
+
+	a_load_that_was_applied_but_errored_is_not_locked_out_by_its_own_lock = function()
+		-- The store applied the write (the lock is taken) and then reported an error: the retry meets its own lock.
+		local w = world()
+		local applied = false
+		local flaky = {
+			UpdateAsync = function(_self: any, key: string, transform: (any) -> any): any
+				local result = w.mem:UpdateAsync(key, transform)
+				if not applied then
+					applied = true
+					error("simulated: the write was applied but the call reported an error")
+				end
+				return result
+			end,
+		}
+		local time = 1000
+		local store = ProfileStore.new({
+			store = flaky,
+			jobId = "A",
+			now = function(): number
+				return time
+			end,
+			wait = function() end,
+			retries = 3,
+		})
+		local profile, err = store:load(7)
+		assert(profile ~= nil and err == nil, "the retry must recognise its own lock, got " .. tostring(err))
+		assert(w.mem.data["Player_7"].lockedBy == "A", "and the lock is still ours")
+		profile.coins = 9
+		assert(store:save(7, profile), "so the session can save")
+		local other, otherErr = w.server("B"):load(7)
+		assert(other == nil and otherErr == "locked", "another server is still kept out")
+	end,
+
+	a_lock_dated_in_the_future_counts_as_stale = function()
+		local w = world() -- the clock reads 1000
+		-- A little ahead is clock skew between servers: still a real lock.
+		w.mem.data["Player_1"] = { lockedBy = "B", lockedAt = 1100, profile = { version = 1, coins = 1 } }
+		local near, err = w.server("A"):load(1)
+		assert(near == nil and err == "locked", "a lock a few minutes ahead is still honoured")
+		-- Far ahead is a corrupt record or a broken clock: it would lock the player out until then.
+		w.mem.data["Player_2"] = { lockedBy = "B", lockedAt = 1000 + 100000, profile = { version = 1, coins = 2 } }
+		local far = w.server("A"):load(2)
+		assert(far ~= nil and far.coins == 2, "a lock dated far in the future counts as stale")
+	end,
 }
