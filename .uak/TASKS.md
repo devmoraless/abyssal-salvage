@@ -228,6 +228,8 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Acceptance:**
   - Pure `Economy.price(fish)` with the formula in the spec's open question (To validate) and `Economy.canUpgrade(profile)`
   - `SellNPC` and `UpgradeNPC` ProximityPrompts open the shop; the sale removes the fish before paying, and the upgrade charges once and raises the level by one
+  - `Economy.price` is the one source of truth for what a fish is worth: `FishInstance.value`, written at the catch by `Fishing.valueOf` (To validate), is informational and must be removed or made equal to it
+  - Selling the fish the player is carrying calls `ShowcaseService.stopCarrying(player)` (through `deps.ShowcaseService`)
   - Recipe: list · Hero: the sell total
   - Reviewed by `security-reviewer`
 - **Tests:** price_uses_species_weight_and_mutation, selling_removes_the_fish_before_paying, selling_twice_pays_once, upgrade_needs_enough_coins, upgrade_cannot_skip_a_level
@@ -375,6 +377,7 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
   - Request, accept, set offers, double confirm; any offer change clears both confirmations
   - The swap moves both sides or neither, and fails if either fish has left its owner's inventory
   - Both players must be on the server; leaving cancels the trade
+  - A fish that changes owner in a swap stops being carried by its former owner: `ShowcaseService.stopCarrying(player)` (through `deps.ShowcaseService`)
   - Reviewed by `security-reviewer`
 - **Tests:** changing_an_offer_clears_both_confirmations, swap_needs_both_confirmations, swap_is_all_or_nothing, trade_fails_if_a_fish_was_sold, leaving_cancels_the_trade
 - **Verify:** `lune run tests trade`
@@ -527,3 +530,92 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Tests:** every_harpoon_level_has_an_approved_entry, every_prop_the_map_uses_has_an_entry
 - **Verify:** `lune run tests generatedprops`
 - **Next step:** generate Harpoon_1 and compare it with the AS-026 sample against `STYLE.md`
+
+## AS-029 · Fishing follow-up: cancelling after a bite is not free
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 45 min
+- **Rubric / Spec:** spec §Fishing · security review of AS-007 (PR #6) · decision on AS-007
+- **Depends on:** None
+- **Uses contract:** AS-002, AS-006, AS-007
+- **Paths:** src/shared/Fishing/, src/server/Services/FishingService.luau, tests/fishing.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - Cancelling from the `bite` state starts a recast cooldown (a constant in `Fishing`, marked To validate, 5 s by default), so throwing away a bite to re-roll is no longer free; cancelling while only `waiting` has no cooldown; a cast during the cooldown is refused with a reason and is not a strike
+  - A player who leaves while `SubmitExtraction` waits on a pass check does not leave a strike behind (check `player.Parent` before `machine:extract`)
+  - Not in this task, owner decision: banding the bite difficulty per rarity tier so it stops identifying the species (GDD §3.B gives each species its own difficulty, so a change there is a balance change); record it with `uak decision` first
+- **Tests:** cancel_from_a_bite_starts_a_cooldown, cancel_while_waiting_has_no_cooldown, a_cast_during_the_cooldown_is_refused_without_a_strike, the_cooldown_ends
+- **Verify:** `lune run tests fishing`
+- **Next step:** write the four cooldown tests in `tests/fishing.spec.luau`, then the cooldown in `Fishing.cancel` and `Fishing.cast`
+
+## AS-030 · Player data follow-up: the four LOW findings of the AS-005 security review
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 60 min
+- **Rubric / Spec:** spec §Non-functional (zero lost profiles) · security review of AS-005 (PR #4)
+- **Depends on:** None
+- **Uses contract:** AS-002, AS-005
+- **Paths:** src/shared/Profile/, src/server/Services/DataService.luau, tests/profile.spec.luau, tests/datastore.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - A load whose `UpdateAsync` was applied by the store but reported an error is not locked out by its own lock on the retry: the transform treats `old.sessionId == token` as its own lock
+  - A `lockedAt` that is finite but in the future (a corrupt record or clock skew) counts as stale, within a documented margin
+  - A load still in flight when `BindToClose` starts counts as a pending release, so the server does not close before it writes its lock
+  - `Profile.migrate` validates every inventory entry with the same rules as `addCatch` (kg, value, ids), not only that it is a table with an `id`
+- **Tests:** a_load_that_was_applied_but_errored_is_not_locked_out_by_its_own_lock, a_lock_dated_in_the_future_counts_as_stale, migrate_refuses_inventory_entries_that_are_not_valid_fish
+- **Verify:** `lune run tests profile && lune run tests datastore`
+- **Next step:** write the three tests (the first needs a store wrapper that applies the write and then throws once), then the fixes in `ProfileStore.load` and `Profile.migrate`; the `BindToClose` counter is glue, covered by the playtest
+
+## AS-031 · Showcase follow-up: what a carried model may contain, found in the engine
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 45 min
+- **Rubric / Spec:** security review of AS-010 (PR #8) · engine test of 2026-11-28
+- **Depends on:** None
+- **Uses contract:** AS-003, AS-005, AS-010
+- **Paths:** src/shared/Showcase/, src/server/Services/ShowcaseService.luau, tests/showcase.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - The decision of what a carried model may contain moves into pure `Showcase.keep(instance)`, tested in Lune with real `@lune/roblox` Instances; `ShowcaseService` only calls it
+  - It refuses the `BasePart` subclasses that carry behavior: `Seat`, `VehicleSeat`, `SpawnLocation` and `TrussPart` (an engine test showed a `Seat` survived the class allow list because a Seat is a BasePart), plus every Script, LocalScript, force, `Humanoid`, `ClickDetector`, `ProximityPrompt` and existing weld; it keeps `Part`, `MeshPart`, `Attachment`, `BillboardGui` and its labels
+  - Selling or trading the carried fish stops the carrying: the sell flow (AS-012) and the trade swap (AS-020) call `ShowcaseService.stopCarrying`
+- **Tests:** keep_refuses_seats_spawns_and_trusses, keep_refuses_scripts_forces_humanoids_and_prompts, keep_keeps_what_a_creature_needs
+- **Verify:** `lune run tests showcase`
+- **Next step:** write the three tests with real Instances, then `Showcase.keep` and use it in `sanitize`
+
+## AS-032 · Map evidence: the AS-023 screenshots
+
+- **Type:** docs
+- **Priority:** P2
+- **Estimate:** 30 min
+- **Rubric / Spec:** AS-023 acceptance (screenshots) · `plan.md` §Studio MCP
+- **Depends on:** None
+- **Paths:** docs/screens/AS-023/
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - `docs/screens/AS-023/` holds the PC captures taken from Studio play mode on 2026-11-28: the overview, the rig and the dock toward the deep zones (the first three were taken at 620x660, the most the Studio MCP gives; a README says so)
+  - A phone capture at 390x844, taken with Studio's device emulator by a human or an agent with that access, closes the AS-023 criterion
+  - The README records what the playtest confirmed in the engine: the 12 pedestals, the three zones with `DepthTier` 1, 2 and 3, Terrain water under the zones, and a clean console from `MapService`
+- **Test-First:** no (docs and screenshots)
+- **Verify:** `test -s docs/screens/AS-023/README.md && test -s docs/screens/AS-023/pc-overview.jpg && test -s docs/screens/AS-023/pc-rig.jpg && test -s docs/screens/AS-023/pc-dock-to-the-deep.jpg`
+- **Next step:** copy the three captures and write the README; add the phone capture when it exists
+
+## AS-033 · One place to create the remotes
+
+- **Type:** refactor
+- **Priority:** P2
+- **Estimate:** 45 min
+- **Rubric / Spec:** `plan.md` §Contracts (the server creates the remotes, the client waits for them)
+- **Depends on:** None
+- **Uses contract:** AS-002, AS-007, AS-010
+- **Paths:** src/shared/Net/, src/server/Services/FishingService.luau, src/server/Services/ShowcaseService.luau, tests/net.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - `Net.getEvent(root, newInstance, name)` creates `<root>/Remotes/<name>` once and returns the same RemoteEvent on every call, and refuses a name that is not declared in `Remotes.luau`; both services use it instead of their own copy
+  - The pure part is tested in Lune with real Instances; the services keep only their handlers
+- **Tests:** creates_the_remote_once, refuses_an_undeclared_name, shares_one_remotes_folder
+- **Verify:** `lune run tests net`
+- **Next step:** write `tests/net.spec.luau`, then move `getEvent` out of both services
