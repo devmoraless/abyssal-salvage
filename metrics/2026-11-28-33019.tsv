@@ -15,6 +15,7 @@
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
+# ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 1795824182	lint	-	0	-	47831	-	claude-code
 1795824183	graph	-	0	-	494	-	claude-code
 1795824242	lint	-	0	-	47407	-	claude-code
@@ -195,3 +196,15 @@
 1795836354	claim	AS-030	0	-	11348	devmoraless-2	claude-code
 1795836357	inbox	-	0	-	2060	devmoraless-2	claude-code
 1795836376	red	AS-030	0	-	884	devmoraless-2	claude-code
+1795836469	done	AS-030	0	-	16024	devmoraless-2	claude-code
+1795836482	review	AS-030	0	-	7132	david-r	claude-code
+1795836484	status	AS-030	0	-	1807	david-r	claude-code
+1795836518	review	AS-030	0	-	8283	david-r	claude-code
+1795836540	status	AS-030	0	-	6569	devmoraless-2	claude-code
+1795836549	inbox	-	0	-	7827	devmoraless-2	claude-code
+1795836551	status	AS-004	1	-	1526	devmoraless-2	claude-code
+1795836601	handover	AS-004	0	-	7165	david	claude-code
+1795836613	status	AS-004	0	-	4031	-	claude-code
+1795836616	next	-	1	-	2831	devmoraless-1	claude-code
+1795836642	claim	AS-004	0	-	10750	devmoraless-1	claude-code
+1795836644	inbox	-	0	-	1981	devmoraless-1	claude-code
