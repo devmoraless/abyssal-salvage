@@ -1,14 +1,15 @@
 # worklog/WL-1795844271-devmoraless-1-AS-035-hack.gu1LqZ.md · AS-035
 
 ## Live summary
-- Done: At 9948be9: lune run tests config exit 0 (9 passed, 0 failed); lune run tests fishing exit 0 (26 passed, 0 failed); selene src (0 errors, 0 warnings) && stylua --check src tests && lune run tests (138 passed, 0 failed) && rojo build -o build/game.rbxl exit 0; design-lint DESIGN_LINT_PASS; smoke --affected exit 0. Criteria 1, 2, 4 covered by Lune tests; the service fire and the client wiring (criterion 3) only by reading the code, no Studio playtest. Existing test changed under the human's allow --tests: one line, CastRefused added to the pinned list in remotes_match_the_plan_table, no assertion changed. First item of AS-037 (CancelFishing after a SubmitExtraction timeout) added at the human's request. Needs security-reviewer (new remote). plan.md Contracts needs the CastRefused row (outside Paths). · red at 2d04eea: exit 1 (no assertion line recognized: the reviewer reads the log)
-- Decision: Stopped before writing code: existing test remotes_match_the_plan_table pins exactly 24 RemoteEvents, so declaring CastRefused breaks it; tests only grow, a human must allow it (msg #52 to human)
-- Why: tests/config.spec.luau:158 assert(count(Remotes.events) == #events); the events list at 127-152 has no CastRefused
-- Failing: none run red; baseline lune run tests config = 8 passed, 0 failed
-- Commands: bash .uak/bin/q lune run tests config
-- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/18; run .uak/bin/smoke
+- Done: CastRefused remote, closed list Fishing.CAST_REFUSALS with Spanish messages, server fire, client handler, bite recast cooldown, CancelFishing after SubmitExtraction timeout (AS-037 item 1); PR 18
+- Decision: On any CastRefused the client leaves through the cancel path (also on busy); after busy or cooldown it waits CANCEL_COOLDOWN_SECONDS + 0.5 s
+- Why: The client casts only from idle, so one cast in flight at most; the cancel clears a stale server session and nothing recasts on its own
+- Failing: none; service and controller not loadable in Lune, covered by reading only
+- Commands: bash .uak/bin/q lune run tests config && bash .uak/bin/q lune run tests fishing; selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl
+- Next: Wait for review of SHA 9948be9 (security-reviewer needed); plan.md Contracts row for CastRefused is outside Paths
 
 ## History
 - 1795844271 | CLAIMED | devmoraless-1 | claim; next: write the three tests, then the remote, the server fire and the client messages | Harness: unknown | Model: unknown
 - 1795844418 | CLAIMED | devmoraless-1 | checkpoint; next: After UAK_HUMAN=NAME uak allow AS-035 --tests: add CastRefused to that list, write the 3 Tests, uak red, then Remotes + Fishing.CAST_REFUSALS closed table in src/shared/Fishing/init.luau + service fire + client handler | Harness: unknown | Model: unknown
 - 1795844940 | REVIEW | devmoraless-1 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/18; evidence: At 9948be9: lune run tests config exit 0 (9 passed, 0 failed); lune run tests fishing exit 0 (26 passed, 0 failed); selene src (0 errors, 0 warnings) && stylua --check src tests && lune run tests (138 passed, 0 failed) && rojo build -o build/game.rbxl exit 0; design-lint DESIGN_LINT_PASS; smoke --affected exit 0. Criteria 1, 2, 4 covered by Lune tests; the service fire and the client wiring (criterion 3) only by reading the code, no Studio playtest. Existing test changed under the human's allow --tests: one line, CastRefused added to the pinned list in remotes_match_the_plan_table, no assertion changed. First item of AS-037 (CancelFishing after a SubmitExtraction timeout) added at the human's request. Needs security-reviewer (new remote). plan.md Contracts needs the CastRefused row (outside Paths). · red at 2d04eea: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
+- 1795844968 | REVIEW | devmoraless-1 | checkpoint; next: Wait for review of SHA 9948be9 (security-reviewer needed); plan.md Contracts row for CastRefused is outside Paths | Harness: unknown | Model: unknown
