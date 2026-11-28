@@ -1,5 +1,8 @@
 --!strict
 local Minigame = require("../src/shared/Minigame")
+local Cast = require("../src/shared/Minigame/Cast")
+local MapLayout = require("../src/shared/MapLayout")
+local Remotes = require("../src/shared/Remotes")
 local Fishing = require("../src/shared/Fishing")
 local EquipmentConfig = require("../src/shared/Config/EquipmentConfig")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
@@ -197,6 +200,55 @@ return {
 		local a, b = play(), play()
 		for i = 1, #a do
 			assert(a[i] == b[i], "step " .. i .. " differs")
+		end
+	end,
+
+	the_cast_zone_rule_matches_the_servers = function()
+		-- FishingService.zoneTierAt: the highest DepthTier among the zones that contain the point. Here the same rule over the
+		-- MapLayout data, so the client can say "no fishing zone there" at once instead of casting and waiting for a bite that
+		-- the server will never send.
+		local function at(x: number, y: number, z: number): number?
+			return Cast.zoneTier(MapLayout, { X = x, Y = y, Z = z })
+		end
+		assert(at(0, -2, -110) == 1, "the middle of the Reef is zone 1")
+		assert(at(0, -2, -64) == 1, "just past the Reef's near edge")
+		assert(at(0, -2, -214) == 2, "the Twilight belt is zone 2")
+		assert(at(0, -2, -318) == 3, "the Abyss is zone 3")
+		assert(at(0, -2, -55) == nil, "the water between the deck and the Reef is in no zone")
+		assert(at(60, -2, -35) == nil, "nor the water beside the platform")
+		assert(at(0, -2, -162) == nil, "nor the gap between two belts")
+		assert(at(400, -2, -100) == nil, "nor water far to the side")
+		assert(at(0, 3, -100) == nil, "a point above the water (on the dock, say) is not a fishing point")
+		assert(Cast.zoneTier(MapLayout, { X = 0 / 0, Y = -2, Z = -100 }) == nil, "NaN is no zone")
+		assert(Cast.zoneTier(MapLayout, "far" :: any) == nil, "not a point is no zone")
+	end,
+
+	the_cast_ray_must_skip_the_invisible_zone_parts = function()
+		-- The zones are invisible Parts with CanQuery on (GDD section 4), and their top face (y = 0) sits above the sea
+		-- (y = -2), so a raycast reaches them BEFORE the water. A cast that does not exclude them never sees water inside a
+		-- zone. This pins the numbers that cause it, so a change to the layout cannot silently remove the need.
+		for _, zone in MapLayout.zones do
+			local top = zone.center.y + zone.size.y / 2
+			assert(top > MapLayout.seaLevel, zone.name .. " reaches above the sea: a ray hits it before the water")
+		end
+		assert(
+			Cast.IGNORE_FOLDER == "FishingZones",
+			"the controller excludes Workspace.Map.FishingZones from its raycast"
+		)
+	end,
+
+	the_remotes_the_controller_uses_are_declared = function()
+		for _, name in { "RequestCast", "SubmitExtraction", "CancelFishing" } do
+			assert(
+				Remotes.events[name] == name and Remotes.direction[name] == "C2S",
+				name .. " is a client-to-server remote"
+			)
+		end
+		for _, name in { "BiteTriggered", "CatchRevealed" } do
+			assert(
+				Remotes.events[name] == name and Remotes.direction[name] == "S2C",
+				name .. " is a server-to-client remote"
+			)
 		end
 	end,
 }

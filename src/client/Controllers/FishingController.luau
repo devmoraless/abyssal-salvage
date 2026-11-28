@@ -16,6 +16,8 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fishing = require(Shared:WaitForChild("Fishing"))
 local Minigame = require(Shared:WaitForChild("Minigame"))
+local Cast = require(Shared:WaitForChild("Minigame"):WaitForChild("Cast"))
+local MapLayout = require(Shared:WaitForChild("MapLayout"))
 local Theme = require(Shared:WaitForChild("Theme"))
 local EquipmentConfig = require(Shared:WaitForChild("Config"):WaitForChild("EquipmentConfig"))
 local ui = script.Parent.Parent:WaitForChild("ui")
@@ -30,6 +32,7 @@ local RAY_LENGTH = 600
 -- Player-visible text, in Spanish.
 local TEXT = {
 	tooFar = "Demasiado lejos para lanzar. Acércate al agua.",
+	noZone = "Ahí no hay zona de pesca. Camina por el muelle y lanza al agua de la zona.",
 	noBite = "No hubo picada. Comprueba que estés cerca y que tu arpón abra esa zona.",
 }
 
@@ -120,9 +123,22 @@ local function tryCast(screenPosition: Vector2)
 		return
 	end
 	local ray = camera:ScreenPointToRay(screenPosition.X, screenPosition.Y)
+	-- The ray must go through what is not the water: the player, their own cast line and the invisible FishingZones parts
+	-- (their top face is above the sea, so without this the ray stops on a zone and never sees the water inside it).
+	-- The list is built without gaps: a nil in the middle of a table would cut it short.
+	local ignore: { Instance } = { character }
+	local castLine = workspace:FindFirstChild("CastLine")
+	if castLine then
+		table.insert(ignore, castLine)
+	end
+	local map = workspace:FindFirstChild("Map")
+	local zones = if map then map:FindFirstChild(Cast.IGNORE_FOLDER) else nil
+	if zones then
+		table.insert(ignore, zones)
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character, workspace:FindFirstChild("CastLine") }
+	params.FilterDescendantsInstances = ignore
 	params.IgnoreWater = false
 	local result = workspace:Raycast(ray.Origin, ray.Direction * RAY_LENGTH, params)
 	if result == nil or result.Material ~= Enum.Material.Water then
@@ -131,6 +147,12 @@ local function tryCast(screenPosition: Vector2)
 	-- The server refuses (and flags) a cast farther than this, so the client does not send one.
 	if (result.Position - root.Position).Magnitude > Fishing.MAX_CAST_DISTANCE - 0.5 then
 		HUD.toast(TEXT.tooFar, "warning")
+		cooldownUntil = os.clock() + CAST_COOLDOWN_SECONDS
+		return
+	end
+	-- Water, but in no fishing zone: the server would stay silent and the player would wait for a bite that never comes.
+	if Cast.zoneTier(MapLayout, result.Position) == nil then
+		HUD.toast(TEXT.noZone, "warning", 4)
 		cooldownUntil = os.clock() + CAST_COOLDOWN_SECONDS
 		return
 	end
