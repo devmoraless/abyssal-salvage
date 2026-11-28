@@ -1,0 +1,108 @@
+--!strict
+-- Crimson Tide on the server: thin glue over the pure src/shared/Events (when a tide runs) and Events/Atmosphere
+-- (what Lighting looks like), both tested in Lune. This file only owns the timer, the Lighting service and the remote.
+--
+-- For other services, through `deps.EventService` (never required directly):
+--   isCrimsonTideActive() -> boolean      FishingService reads it into the roll's context: RNG applies the x2.5
+--   summonCrimsonTide()   -> endsAt?      starts a tide now or extends the running one (the Summon product, AS-018)
+--   getState()            -> ServerEventState with the crimsonTide field
+-- Clients get EventStateChanged with { crimsonTide = { endsAt }? } on every change and when they join; `endsAt` is on
+-- the clock of Workspace:GetServerTimeNow(), which clients share. The Totem and the Merchant are other tasks.
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Events = require(Shared:WaitForChild("Events"))
+local Atmosphere = require(Shared:WaitForChild("Events"):WaitForChild("Atmosphere"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+local Theme = require(Shared:WaitForChild("Theme"))
+
+local EventService = {}
+EventService.Priority = 10
+
+-- The longest the timer sleeps: a tide starts or ends at most this late.
+local MAX_SLEEP_SECONDS = 1
+
+local scheduler: Events.Scheduler?
+local atmosphere: any
+local stateChanged: RemoteEvent
+
+local function clock(): number
+	return Workspace:GetServerTimeNow()
+end
+
+-- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
+local function getEvent(name: string): RemoteEvent
+	assert(Remotes.events[name] == name, "undeclared remote " .. name)
+	local folder = ReplicatedStorage:FindFirstChild("Remotes")
+	if folder == nil then
+		folder = Instance.new("Folder")
+		folder.Name = "Remotes"
+		folder.Parent = ReplicatedStorage
+	end
+	local existing = folder:FindFirstChild(name)
+	if existing then
+		return existing :: RemoteEvent
+	end
+	local event = Instance.new("RemoteEvent")
+	event.Name = name
+	event.Parent = folder
+	return event
+end
+
+-- Makes the world and the clients match the scheduler.
+local function publish(current: Events.Scheduler)
+	atmosphere:set(current:isActive())
+	stateChanged:FireAllClients(current:state())
+end
+
+function EventService.isCrimsonTideActive(): boolean
+	return scheduler ~= nil and scheduler:isActive()
+end
+
+function EventService.getState(): Events.State
+	return if scheduler then scheduler:state() else {}
+end
+
+-- Starts a tide now, or extends the running one. Returns when it ends; nil before Init. The caller has already
+-- decided the summon is paid for: no client can reach this.
+function EventService.summonCrimsonTide(): number?
+	local current = scheduler
+	if current == nil then
+		return nil
+	end
+	local endsAt = current:summon()
+	publish(current)
+	return endsAt
+end
+
+function EventService.Init(_deps: any)
+	scheduler = Events.new(clock)
+	atmosphere = Atmosphere.new(Lighting, {
+		theme = Theme,
+		newEffect = function()
+			return Instance.new("ColorCorrectionEffect")
+		end,
+	})
+	stateChanged = getEvent("EventStateChanged")
+end
+
+function EventService.Start()
+	local current = scheduler :: Events.Scheduler
+	-- Someone who joins in the middle of a tide learns about it at once.
+	Players.PlayerAdded:Connect(function(player: Player)
+		stateChanged:FireClient(player, current:state())
+	end)
+	task.spawn(function()
+		while true do
+			if current:step() then
+				publish(current)
+			end
+			task.wait(math.clamp(current:nextChangeAt() - clock(), 0, MAX_SLEEP_SECONDS))
+		end
+	end)
+end
+
+return EventService
