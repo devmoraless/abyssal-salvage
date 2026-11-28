@@ -1,0 +1,167 @@
+--!strict
+local roblox = require("@lune/roblox")
+local MeshLoader = require("../src/shared/Models/MeshLoader")
+
+local Instance = roblox.Instance
+local env = { Instance = Instance, Vector3 = roblox.Vector3 }
+
+local function entry(overrides: { [string]: any }?): any
+	local e: { [string]: any } = {
+		kind = "creature",
+		meshId = "rbxassetid://111",
+		textureId = "rbxassetid://222",
+		prompt = "a lantern fish",
+		maxTriangles = 4000,
+		baseScale = 3,
+		holdOffset = { 0, 0.5, 1 },
+		generatedAt = "2026-11-28",
+		status = "approved",
+	}
+	for key, value in overrides or {} do
+		e[key] = value
+	end
+	return e
+end
+
+-- A fake AssetService: records every id it is asked for and returns a 2x2x2 MeshPart, or errors for ids in `broken`.
+local function fakeAssetService(broken: { [string]: boolean }?)
+	local calls: { string } = {}
+	local service = {}
+	function service.CreateMeshPartAsync(_self: any, meshId: string): any
+		table.insert(calls, meshId)
+		if broken and broken[meshId] then
+			error("moderated or missing asset")
+		end
+		local part = Instance.new("MeshPart")
+		part.Size = roblox.Vector3.new(2, 2, 2)
+		return part
+	end
+	return service, calls
+end
+
+local function loader(manifest: any, broken: { [string]: boolean }?)
+	local service, calls = fakeAssetService(broken)
+	return MeshLoader.new({ env = env, assetService = service, manifest = manifest, warn = function() end }), calls
+end
+
+return {
+	loads_only_approved_entries = function()
+		local l = loader({
+			Good = entry(),
+			Maybe = entry({ status = "candidate" }),
+			Bad = entry({ status = "rejected" }),
+		})
+		assert(l.creature("Good") ~= nil, "an approved entry must load")
+		assert(l.creature("Maybe") == nil, "a candidate must not load")
+		assert(l.creature("Bad") == nil, "a rejected entry must not load")
+		assert(l.creature("Unknown") == nil, "an unknown id must not load")
+	end,
+
+	rejects_an_entry_without_mesh_or_texture_id = function()
+		local okEntry = MeshLoader.validate("Good", entry())
+		assert(okEntry == true, "a complete entry is valid")
+		local noMesh, reasonMesh = MeshLoader.validate("A", entry({ meshId = false }))
+		assert(noMesh == false and string.find(reasonMesh :: string, "meshId") ~= nil, "meshId is required")
+		local noTexture, reasonTexture = MeshLoader.validate("B", entry({ textureId = "" }))
+		assert(noTexture == false and string.find(reasonTexture :: string, "textureId") ~= nil, "textureId is required")
+		local badScheme = MeshLoader.validate("C", entry({ meshId = "https://example.com/mesh" }))
+		assert(badScheme == false, "only rbxassetid:// ids are accepted")
+		local l = loader({ A = entry({ meshId = false }), B = entry({ textureId = "" }) })
+		assert(l.creature("A") == nil and l.creature("B") == nil, "an approved but incomplete entry must not load")
+	end,
+
+	applies_base_scale_and_adds_holdpoint = function()
+		local l = loader({ Fish = entry() })
+		local model = l.creature("Fish")
+		assert(model ~= nil and model:IsA("Model"), "a creature is a Model")
+		local body = model.PrimaryPart
+		assert(body ~= nil and body:IsA("MeshPart"), "the mesh is the PrimaryPart")
+		assert(body.Size == roblox.Vector3.new(6, 6, 6), "a 2-stud mesh with baseScale 3 is 6 studs")
+		assert(body.TextureID == "rbxassetid://222", "the TextureID comes from the manifest")
+		local hold = body:FindFirstChild("HoldPoint")
+		assert(hold ~= nil and hold:IsA("Attachment"), "creatures get a HoldPoint attachment")
+		assert(hold.Position == roblox.Vector3.new(0, 0.5, 1), "HoldPoint sits at holdOffset")
+		assert(model.Name == "Fish", "the model is named after the id")
+	end,
+
+	returns_nil_when_the_mesh_fails_to_load = function()
+		local warned = 0
+		local service = fakeAssetService({ ["rbxassetid://111"] = true })
+		local l = MeshLoader.new({
+			env = env,
+			assetService = service,
+			manifest = { Fish = entry() },
+			warn = function()
+				warned += 1
+			end,
+		})
+		assert(l.creature("Fish") == nil, "a failed load returns nil so the caller falls back")
+		assert(warned == 1, "the failure is reported once")
+	end,
+
+	caches_one_copy_per_id = function()
+		local l, calls = loader({ Fish = entry() })
+		local first = l.creature("Fish")
+		local second = l.creature("Fish")
+		assert(first ~= nil and second ~= nil, "both loads succeed")
+		assert(first ~= second, "every caller gets its own clone")
+		assert(#calls == 1, "CreateMeshPartAsync runs once per id, got " .. #calls)
+		local l2, calls2 = loader({ Fish = entry() }, { ["rbxassetid://111"] = true })
+		l2.creature("Fish")
+		l2.creature("Fish")
+		assert(#calls2 == 1, "a failed id is not retried on every call")
+	end,
+
+	harpoons_are_tools_with_handle_and_tip = function()
+		local l = loader({ Harpoon_2 = entry({ kind = "harpoon", holdOffset = { 0, 0, -2.5 } }) })
+		local tool = l.harpoon(2)
+		assert(tool ~= nil and tool:IsA("Tool"), "a harpoon is a Tool")
+		local handle = tool:FindFirstChild("Handle")
+		assert(handle ~= nil and handle:IsA("MeshPart"), "the mesh is the Handle")
+		local tip = handle:FindFirstChild("Tip")
+		assert(tip ~= nil and tip.Position == roblox.Vector3.new(0, 0, -2.5), "Tip sits at holdOffset")
+		assert(l.harpoon(3) == nil, "a level without an entry returns nil")
+		assert(l.creature("Harpoon_2") == nil, "an id of another kind does not load as a creature")
+	end,
+
+	props_are_models_without_holdpoint = function()
+		local l = loader({ Anchor = entry({ kind = "prop" }) })
+		local model = l.prop("Anchor")
+		assert(model ~= nil and model:IsA("Model") and model.PrimaryPart ~= nil, "a prop is a Model with a PrimaryPart")
+		assert(model.PrimaryPart:FindFirstChild("HoldPoint") == nil, "props have no HoldPoint")
+	end,
+
+	collect_merges_every_generated_group_and_reports_duplicates = function()
+		local modules: { [string]: any } = {
+			Generated = { LanternFish = entry() },
+			["Generated.creatures"] = { NeonRay = entry(), LanternFish = entry() },
+			["Generated.props"] = { Anchor = entry({ kind = "prop" }) },
+		}
+		local children: { any } = {}
+		for name in modules do
+			table.insert(children, {
+				Name = name,
+				IsA = function(_s: any, c: string)
+					return c == "ModuleScript"
+				end,
+			})
+		end
+		table.insert(children, {
+			Name = "Palette",
+			IsA = function(_s: any, c: string)
+				return c == "ModuleScript"
+			end,
+		})
+		local folder = {
+			GetChildren = function(): { any }
+				return children
+			end,
+		}
+		local manifest, problems = MeshLoader.collect(folder, function(child: any): any
+			return modules[child.Name]
+		end)
+		assert(manifest.LanternFish and manifest.NeonRay and manifest.Anchor, "every group is merged")
+		assert(manifest.Palette == nil, "only Generated and Generated.<group> are read")
+		assert(#problems == 1 and string.find(problems[1], "LanternFish") ~= nil, "a duplicate id is reported")
+	end,
+}
