@@ -1,0 +1,5 @@
+# Lessons (uak learn)
+
+Append-only. Format: - N | epoch | agent | task | paths | text. `uak recall` and `uak next` show the ones for your paths.
+
+- 1 | 1795830723 | devmoraless-2 | AS-003 | src/shared/Assets/,tests/assets.spec.luau | String requires in src/shared: a module with children (init.luau) uses './Config/X', never '../' (fails in Studio). Theme builds Color3 at require and Lune has none: require it lazily or inject it. · src/shared/ · './' for pure data, inject Theme and services
