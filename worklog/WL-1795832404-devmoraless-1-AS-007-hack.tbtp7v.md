@@ -1,12 +1,12 @@
 # worklog/WL-1795832404-devmoraless-1-AS-007-hack.tbtp7v.md · AS-007
 
 ## Live summary
-- Done: state machine, FishingService, 14 tests, smoke 72 green, PR #6 open, david-r approved 2a3ab5a
+- Done: lune run tests fishing exit 0 (17 passed); full smoke selene+stylua+lune run tests (75 passed)+rojo build exit 0; security HIGH (real Vector3 refused as invalid_point) reproduced by a failing test first, then fixed; strikes decay, flag, log and retry fixes; no existing test changed · red at a463320:   C:\Roblo1\abyssal-salvage-wt\as-007\tests\fishing.spec:181: assertion failed!
 - Decision: advisor pass instead of the blocked security-reviewer; fixes in a8d35bd
 - Why: Opus subagent budget spent on AS-005 under pace conserve; guard blocks it and only a human can raise it
 - Failing: none open
 - Commands: lune run tests fishing; selene src && stylua --check src tests && lune run tests && mkdir -p build && rojo build -o build/game.rbxl
-- Next: david-r re-review of a8d35bd, then the human decides on the security-reviewer, then merge PR #6 and uak integrate AS-007
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/6; run .uak/bin/smoke
 
 ## History
 - 1795832404 | CLAIMED | devmoraless-1 | claim; next: write the state machine transitions in `tests/fishing.spec.luau` | Harness: unknown | Model: unknown
@@ -15,3 +15,4 @@
 - 1795833009 | REVIEW | devmoraless-1 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/6; evidence: lune run tests fishing exit 0 (14 passed); full smoke selene+stylua+lune run tests (72 passed)+rojo build exit 0; advisor pass fixed extraction ordering and guarded hooks; os.clock checked in Studio; security-reviewer run blocked by the Opus budget, human decision pending · red at a463320:   C:\Roblo1\abyssal-salvage-wt\as-007\tests\fishing.spec:181: assertion failed!; reviewer: - | Harness: unknown | Model: unknown
 - 1795833027 | REVIEW | devmoraless-1 | checkpoint; next: david-r re-review of a8d35bd, then the human decides on the security-reviewer, then merge PR #6 and uak integrate AS-007 | Harness: unknown | Model: unknown
 - 1795833066 | REVIEW | david-r | review; approve; SHA a8d35bdd91e7564e0c8a24e94a4bd0a116eb9c74; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1795833557 | REVIEW | devmoraless-1 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/6; evidence: lune run tests fishing exit 0 (17 passed); full smoke selene+stylua+lune run tests (75 passed)+rojo build exit 0; security HIGH (real Vector3 refused as invalid_point) reproduced by a failing test first, then fixed; strikes decay, flag, log and retry fixes; no existing test changed · red at a463320:   C:\Roblo1\abyssal-salvage-wt\as-007\tests\fishing.spec:181: assertion failed!; reviewer: - | Harness: unknown | Model: unknown
