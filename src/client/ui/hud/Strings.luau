@@ -53,9 +53,15 @@ function Strings.harpoonName(level: number): string
 	return Strings.harpoonNames[n]
 end
 
--- Which zone is under (x, z)? The deepest fishing zone whose footprint contains it (height is ignored: the player
--- stands on the dock, above the water), else the platform, else the dock, else open sea. `layout` is MapLayout.
+-- Which place is under (x, z)? The platform first: the Reef now surrounds it (the water around the rig is fishable), so
+-- its footprint is inside a zone box, but a player standing on the deck is on the platform, not "in the Reef". Then the
+-- deepest fishing zone whose footprint contains the point (height is ignored: the player stands on the dock, above the
+-- water), then the dock, then open sea. `layout` is MapLayout.
 function Strings.zoneAt(layout: any, x: number, z: number): string
+	local deck = layout.rig.deck
+	if math.abs(x - deck.center.x) <= deck.size.x / 2 and math.abs(z - deck.center.z) <= deck.size.z / 2 then
+		return Strings.platform
+	end
 	local bestTier, bestName = 0, nil
 	for _, zone in layout.zones do
 		local c, s = zone.center, zone.size
@@ -65,10 +71,6 @@ function Strings.zoneAt(layout: any, x: number, z: number): string
 	end
 	if bestName then
 		return Strings.zoneNames[bestName] or bestName
-	end
-	local deck = layout.rig.deck
-	if math.abs(x - deck.center.x) <= deck.size.x / 2 and math.abs(z - deck.center.z) <= deck.size.z / 2 then
-		return Strings.platform
 	end
 	for _, dock in layout.docks do
 		if math.abs(x - dock.center.x) <= dock.size.x / 2 and math.abs(z - dock.center.z) <= dock.size.z / 2 then

@@ -1,6 +1,8 @@
 --!strict
 local roblox = require("@lune/roblox")
 local Layout = require("../src/shared/MapLayout")
+local Cast = require("../src/shared/Minigame/Cast")
+local Fishing = require("../src/shared/Fishing")
 local Build = require("../src/shared/MapLayout/Build")
 
 local env = {
@@ -252,5 +254,113 @@ return {
 			)
 		end
 		assert(deck.maxY > Layout.seaLevel, "the deck surface is above the water")
+	end,
+
+	every_water_point_within_a_cast_of_the_deck_or_the_dock_is_in_a_zone = function()
+		-- A player casts from the HumanoidRootPart, about 2.2 studs above the surface they stand on, at a point of the water
+		-- (y = the sea level), at most Fishing.MAX_CAST_DISTANCE away. Every such point must lie in a fishing zone, or the
+		-- server refuses the cast without a word. The one exception is the 4 stud strip between two belts: zones never touch
+		-- on purpose, so a point is never in two of them.
+		local ROOT_HEIGHT = 2.2
+		local standing = { { b = box(Layout.rig.deck), top = Layout.deckTop } }
+		for _, dock in Layout.docks do
+			table.insert(standing, { b = box(dock), top = dock.center.y + dock.size.y / 2 })
+		end
+		local zoneBoxes = {}
+		for _, z in Layout.zones do
+			table.insert(zoneBoxes, box(z))
+		end
+		local function inStripBetweenZones(x: number, z: number): boolean
+			for _, a in zoneBoxes do
+				for _, b in zoneBoxes do
+					if
+						x >= math.max(a.minX, b.minX)
+						and x <= math.min(a.maxX, b.maxX)
+						and z > b.maxZ
+						and z < a.minZ
+					then
+						return true
+					end
+				end
+			end
+			return false
+		end
+		local reachable, covered, failures = 0, 0, {}
+		for x = -240, 240, 4 do
+			for z = -400, 240, 4 do
+				local near = false
+				for _, s in standing do
+					local dx = math.max(s.b.minX - x, 0, x - s.b.maxX)
+					local dz = math.max(s.b.minZ - z, 0, z - s.b.maxZ)
+					local up = s.top + ROOT_HEIGHT - Layout.seaLevel
+					if math.sqrt(dx * dx + dz * dz + up * up) <= Fishing.MAX_CAST_DISTANCE then
+						near = true
+						break
+					end
+				end
+				if near then
+					reachable += 1
+					if Cast.zoneTier(Layout, { X = x, Y = Layout.seaLevel, Z = z }) ~= nil then
+						covered += 1
+					elseif not inStripBetweenZones(x, z) and #failures < 6 then
+						table.insert(failures, string.format("(%d, %d)", x, z))
+					end
+				end
+			end
+		end
+		assert(reachable > 2000, "the sample must be big enough to mean something, got " .. reachable)
+		assert(covered > 0, "and some of it must be covered")
+		assert(
+			#failures == 0,
+			"water within a cast of the deck or the dock that is in no zone, for example "
+				.. table.concat(failures, " ")
+		)
+	end,
+
+	the_reef_surrounds_the_platform = function()
+		local deck = box(Layout.rig.deck)
+		local at = function(x: number, z: number): number?
+			return Cast.zoneTier(Layout, { X = x, Y = Layout.seaLevel, Z = z })
+		end
+		assert(at(deck.maxX + 5, 0) == 1, "the water east of the platform is the Reef")
+		assert(at(deck.minX - 5, 0) == 1, "the water west of it")
+		assert(at(0, deck.maxZ + 5) == 1, "the water behind it")
+		assert(at(0, deck.minZ - 5) == 1, "the water right in front of it, beside the start of the dock")
+		for _, corner in { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } } do
+			assert(
+				at(corner[1] * (deck.maxX + 5), corner[2] * (deck.maxZ + 5)) == 1,
+				"the water off each corner of the platform"
+			)
+		end
+		for _, side in { -1, 1 } do
+			assert(at(side * 20, -100) == 1, "both sides of the dock over the Reef")
+		end
+	end,
+
+	zones_still_never_overlap_or_touch_and_the_reef_is_still_the_nearest = function()
+		for i = 1, #Layout.zones do
+			for j = i + 1, #Layout.zones do
+				local a, b = box(Layout.zones[i]), box(Layout.zones[j])
+				assert(not overlaps(a, b), Layout.zones[i].name .. " overlaps " .. Layout.zones[j].name)
+				assert(gap(a, b) > 0, Layout.zones[i].name .. " touches " .. Layout.zones[j].name)
+			end
+		end
+		-- The deeper belts are unchanged.
+		local byName = {}
+		for _, z in Layout.zones do
+			byName[z.name] = z
+		end
+		assert(
+			byName.ZonaCrepuscular.center.z == -214 and byName.ZonaCrepuscular.size.z == 100,
+			"the Twilight belt did not move"
+		)
+		assert(byName.Abismo.center.z == -318 and byName.Abismo.size.z == 100, "nor the Abyss")
+		local deck = box(Layout.rig.deck)
+		local reef, twilight, abyss =
+			gap(deck, box(byName.Arrecife)), gap(deck, box(byName.ZonaCrepuscular)), gap(deck, box(byName.Abismo))
+		assert(
+			reef < twilight and twilight < abyss,
+			"the Reef is the zone nearest the rig, then the Twilight belt, then the Abyss"
+		)
 	end,
 }
