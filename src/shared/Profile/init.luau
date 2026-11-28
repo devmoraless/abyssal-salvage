@@ -1,0 +1,147 @@
+--!strict
+-- Pure player profile (plan.md, Data): the shape, its versions and the rules that change it. No services, no
+-- DataStore: ProfileStore moves it to and from disk and DataService wires it to players.
+-- Every change to the shape bumps VERSION and ships a migration plus a Lune test that loads every older version.
+-- A profile this server cannot read is refused (nil, reason), never repaired or overwritten: losing data is the
+-- worst bug a live game can ship.
+local EconomyConfig = require("./Config/EconomyConfig")
+local EquipmentConfig = require("./Config/EquipmentConfig")
+local Types = require("./Types")
+
+export type PlayerData = Types.PlayerData
+export type FishInstance = Types.FishInstance
+export type AddCatchOptions = { inventoryCap: number?, infiniteStorage: boolean? }
+export type AddCatchResult = { ok: true, isRecord: boolean } | { ok: false, reason: string }
+
+local Profile = {}
+
+Profile.VERSION = 1
+-- migrations[n] upgrades a profile of version n to version n + 1. None yet: version 1 is the first.
+Profile.migrations = {} :: { [number]: (old: any) -> any }
+
+function Profile.default(): PlayerData
+	return {
+		version = Profile.VERSION,
+		coins = 0,
+		harpoonLevel = 1,
+		inventory = {},
+		carried = nil,
+		records = {},
+		bestiary = {},
+		streak = { day = 0, lastUtcDay = 0 },
+		purchases = {},
+		stats = { totalCatches = 0, heaviestKg = 0 },
+	}
+end
+
+local function isFiniteNumber(value: any): boolean
+	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+local TABLE_FIELDS = { "inventory", "records", "bestiary", "streak", "purchases", "stats" }
+
+-- Returns the profile of the current version, or nil and why. nil input is a brand new player.
+function Profile.migrate(raw: any): (PlayerData?, string?)
+	if raw == nil then
+		return Profile.default(), nil
+	end
+	if type(raw) ~= "table" then
+		return nil, "profile is not a table"
+	end
+	local version = raw.version
+	if not isFiniteNumber(version) or version < 1 or version % 1 ~= 0 then
+		return nil, "profile has no valid version"
+	end
+	if version > Profile.VERSION then
+		return nil, string.format("profile version %d is newer than this server (%d)", version, Profile.VERSION)
+	end
+	local current = raw
+	while current.version < Profile.VERSION do
+		local step = Profile.migrations[current.version]
+		if step == nil then
+			return nil, "no migration from version " .. tostring(current.version)
+		end
+		current = step(current)
+	end
+
+	-- Fill what an older or partial profile does not have; refuse what is present but unusable.
+	local defaults: any = Profile.default()
+	if current.coins == nil then
+		current.coins = defaults.coins
+	end
+	if not isFiniteNumber(current.coins) or current.coins < 0 then
+		return nil, "coins is not a valid amount"
+	end
+	if current.harpoonLevel == nil then
+		current.harpoonLevel = defaults.harpoonLevel
+	end
+	local level = current.harpoonLevel
+	if not isFiniteNumber(level) or level % 1 ~= 0 or level < 1 or level > #EquipmentConfig.harpoons then
+		return nil, "harpoonLevel is out of range"
+	end
+	for _, field in TABLE_FIELDS do
+		if current[field] == nil then
+			current[field] = defaults[field]
+		elseif type(current[field]) ~= "table" then
+			return nil, field .. " is not a table"
+		end
+	end
+	if current.carried ~= nil and type(current.carried) ~= "string" then
+		return nil, "carried is not an id"
+	end
+	return current :: PlayerData, nil
+end
+
+local function isValidFish(fish: any): boolean
+	return type(fish) == "table"
+		and type(fish.id) == "string"
+		and fish.id ~= ""
+		and type(fish.speciesId) == "string"
+		and fish.speciesId ~= ""
+		and type(fish.mutationId) == "string"
+		and fish.mutationId ~= ""
+		and isFiniteNumber(fish.kg)
+		and fish.kg > 0
+		and isFiniteNumber(fish.value)
+		and fish.value >= 0
+		and isFiniteNumber(fish.caughtAt)
+end
+
+-- Puts a catch in the inventory and updates the record, the bestiary and the stats, all or nothing. The catch comes
+-- from the server's RNG; the checks here are a last line of defence, not a substitute for validating remotes.
+function Profile.addCatch(profile: PlayerData, fish: FishInstance, opts: AddCatchOptions?): AddCatchResult
+	if not isValidFish(fish) then
+		return { ok = false, reason = "invalid_fish" }
+	end
+	for _, owned in profile.inventory do
+		if owned.id == fish.id then
+			return { ok = false, reason = "duplicate_fish" }
+		end
+	end
+	local cap = if opts and opts.inventoryCap then opts.inventoryCap else EconomyConfig.inventoryCap
+	local infinite = opts ~= nil and opts.infiniteStorage == true
+	if not infinite and #profile.inventory >= cap then
+		return { ok = false, reason = "inventory_full" }
+	end
+
+	table.insert(profile.inventory, fish)
+	local previous = profile.records[fish.speciesId] or 0
+	local isRecord = fish.kg > previous
+	if isRecord then
+		profile.records[fish.speciesId] = fish.kg
+	end
+	local entry = profile.bestiary[fish.speciesId]
+	if entry == nil then
+		entry = { count = 0, mutations = {} }
+		profile.bestiary[fish.speciesId] = entry
+	end
+	entry.count += 1
+	entry.mutations[fish.mutationId] = true
+	profile.stats.totalCatches += 1
+	if fish.kg > profile.stats.heaviestKg then
+		profile.stats.heaviestKg = fish.kg
+	end
+	return { ok = true, isRecord = isRecord }
+end
+
+return Profile

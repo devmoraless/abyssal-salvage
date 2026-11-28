@@ -1,0 +1,195 @@
+--!strict
+local ProfileStore = require("../src/shared/Profile/ProfileStore")
+local MemoryStore = require("../src/shared/Profile/MemoryStore")
+
+-- Two servers share one MemoryStore; each has its own jobId. The clock and the waits are fakes.
+local function world()
+	local time = 1000
+	local waits: { number } = {}
+	local mem = MemoryStore.new()
+	local state = { onWait = nil :: (() -> ())? }
+	local function server(jobId: string)
+		return ProfileStore.new({
+			store = mem,
+			jobId = jobId,
+			now = function(): number
+				return time
+			end,
+			wait = function(seconds: number)
+				table.insert(waits, seconds)
+				if state.onWait then
+					state.onWait()
+				end
+			end,
+			lockTimeout = 600,
+			retries = 3,
+			backoff = 1,
+		})
+	end
+	return {
+		mem = mem,
+		waits = waits,
+		state = state,
+		server = server,
+		advance = function(dt: number)
+			time += dt
+		end,
+	}
+end
+
+return {
+	second_server_cannot_load_a_locked_profile = function()
+		local w = world()
+		local a, b = w.server("A"), w.server("B")
+		local pa, errA = a:load(7)
+		assert(pa ~= nil and errA == nil, "server A loads a new player")
+		local pb, errB = b:load(7)
+		assert(pb == nil and errB == "locked", "server B must not load a profile A holds: " .. tostring(errB))
+		pa.coins = 50
+		assert(a:save(7, pa), "A is unaffected and keeps saving")
+		assert(a:release(7, pa), "A releases on PlayerRemoving")
+		local pb2 = b:load(7)
+		assert(pb2 ~= nil and pb2.coins == 50, "after the release B sees A's last data")
+	end,
+
+	stale_lock_can_be_taken_over = function()
+		local w = world()
+		local a, b = w.server("A"), w.server("B")
+		local pa = a:load(7)
+		assert(pa ~= nil)
+		pa.coins = 10
+		assert(a:save(7, pa), "A saved once and then crashed")
+		w.advance(599)
+		local early, err = b:load(7)
+		assert(early == nil and err == "locked", "a lock younger than 10 minutes is respected")
+		w.advance(2) -- 601 s after A's last save
+		local pb = b:load(7)
+		assert(pb ~= nil and pb.coins == 10, "a lock older than 10 minutes can be taken over, keeping the data")
+		pb.coins = 99
+		assert(b:save(7, pb), "B saves as the new owner")
+		pa.coins = 5
+		local ok, why = a:save(7, pa)
+		assert(not ok and why == "lock_lost", "the old owner cannot overwrite B's data: " .. tostring(why))
+		local c = w.server("C")
+		assert(b:release(7, pb), "B releases")
+		assert((c:load(7) :: any).coins == 99, "B's data survived A's late save")
+	end,
+
+	save_retries_then_reports_failure = function()
+		local w = world()
+		local a = w.server("A")
+		local pa = a:load(7)
+		assert(pa ~= nil)
+		pa.coins = 77
+		w.mem.calls = 0
+		w.mem.failures = 100
+		local ok, err = a:save(7, pa)
+		assert(not ok and err == "datastore", "all attempts failed: it must say so, not pretend: " .. tostring(err))
+		assert(w.mem.calls == 4, "1 try + 3 retries, got " .. w.mem.calls)
+		assert(table.concat(w.waits, ",") == "1,2,4", "exponential backoff, got " .. table.concat(w.waits, ","))
+		assert(pa.coins == 77, "the caller still has the profile in memory")
+		w.mem.failures = 0
+		assert(a:save(7, pa), "once the store is back, the same profile saves")
+	end,
+
+	save_succeeds_after_transient_failures = function()
+		local w = world()
+		local a = w.server("A")
+		local pa = a:load(7)
+		assert(pa ~= nil)
+		pa.coins = 5
+		w.mem.calls = 0
+		w.mem.failures = 2
+		assert(a:save(7, pa), "two failures then a success counts as saved")
+		assert(w.mem.calls == 3, "3 calls, got " .. w.mem.calls)
+		w.advance(1000)
+		local fresh = w.server("Z"):load(7)
+		assert(fresh ~= nil and fresh.coins == 5, "and the data really arrived")
+	end,
+
+	load_retries_when_the_datastore_throws = function()
+		local w = world()
+		w.mem.failures = 2
+		local p, err = w.server("A"):load(1)
+		assert(p ~= nil and err == nil, "a throttled load succeeds on a retry")
+		w.mem.failures = 100
+		local none, why = w.server("B"):load(2)
+		assert(none == nil and why == "datastore", "and reports datastore when it never answers")
+	end,
+
+	load_waits_for_the_previous_server_to_release = function()
+		local w = world()
+		local a, b = w.server("A"), w.server("B")
+		local pa = a:load(7)
+		assert(pa ~= nil)
+		pa.coins = 31
+		-- A releases while B is waiting between attempts (a player teleporting between servers).
+		w.state.onWait = function()
+			a:release(7, pa)
+			w.state.onWait = nil
+		end
+		local pb = b:load(7, { lockRetries = 3, lockWait = 2 })
+		assert(pb ~= nil and pb.coins == 31, "B got the profile once A let go")
+		assert(table.concat(w.waits, ",") == "2", "B waited once, got " .. table.concat(w.waits, ","))
+		local c = w.server("C")
+		local never, err = c:load(7, { lockRetries = 2, lockWait = 1 })
+		assert(never == nil and err == "locked", "B still holds it: C gives up after its retries")
+	end,
+
+	save_never_overwrites_a_profile_it_does_not_hold = function()
+		local w = world()
+		local a = w.server("A")
+		local pa = a:load(7)
+		assert(pa ~= nil)
+		local key = "Player_7"
+		local record = w.mem.data[key]
+		record.lockedBy = "B"
+		record.profile.coins = 123
+		pa.coins = 1
+		local ok, err = a:save(7, pa)
+		assert(not ok and err == "lock_lost", "refused")
+		assert(
+			w.mem.data[key].profile.coins == 123 and w.mem.data[key].lockedBy == "B",
+			"the other server's record is intact"
+		)
+		local releasedOk, releasedErr = a:release(7, pa)
+		assert(not releasedOk and releasedErr == "lock_lost", "release is refused too")
+		assert(w.mem.data[key].lockedBy == "B", "and does not free B's lock")
+	end,
+
+	a_profile_from_a_newer_version_is_neither_loaded_nor_touched = function()
+		local w = world()
+		w.mem.data["Player_9"] = { lockedBy = nil, profile = { version = 99, coins = 5 } }
+		local p, err = w.server("A"):load(9)
+		assert(p == nil and err == "unreadable", "refused: " .. tostring(err))
+		assert(
+			w.mem.data["Player_9"].profile.version == 99 and w.mem.data["Player_9"].lockedBy == nil,
+			"left exactly as found"
+		)
+	end,
+
+	save_refreshes_the_lock_so_a_live_server_is_never_stale = function()
+		local w = world()
+		local a, b = w.server("A"), w.server("B")
+		local pa = a:load(7)
+		assert(pa ~= nil)
+		w.advance(500)
+		assert(a:save(7, pa), "auto-save")
+		w.advance(200) -- 700 s since the load, 200 s since the save
+		local pb, err = b:load(7)
+		assert(pb == nil and err == "locked", "the lock follows the last save, not the first load")
+	end,
+
+	a_new_player_round_trips_through_the_store = function()
+		local w = world()
+		local a = w.server("A")
+		local pa = a:load(3)
+		assert(pa ~= nil and pa.version == 1 and pa.coins == 0, "default v1 profile")
+		pa.coins = 12
+		pa.inventory[1] = { id = "x", speciesId = "NeonRay", kg = 20, mutationId = "Normal", value = 55, caughtAt = 5 }
+		assert(a:release(3, pa))
+		local back = w.server("B"):load(3)
+		assert(back ~= nil and back.coins == 12 and back.inventory[1].speciesId == "NeonRay", "everything came back")
+		assert(back ~= pa, "a copy, not the same table")
+	end,
+}
