@@ -1,4 +1,5 @@
 --!strict
+local fs = require("@lune/fs")
 local roblox = require("@lune/roblox")
 local Fishing = require("../src/shared/Fishing")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
@@ -77,6 +78,59 @@ local function count(t: { [any]: any }): number
 		n += 1
 	end
 	return n
+end
+
+-- AS-035: one way to make the machine return each refusal `Fishing.cast` has. A reason found in the source of
+-- `Fishing.cast` without a scenario here fails the_set_of_cast_refusal_reasons_is_closed.
+local CAST_REFUSAL_SCENARIOS: { [string]: () -> any } = {
+	busy = function(): any
+		local w = setup()
+		assert(w.fishing:cast(1, request()).ok, "setup cast")
+		return w.fishing:cast(1, request())
+	end,
+	cooldown = function(): any
+		local w = setup()
+		toBite(w, 1)
+		w.fishing:cancel(1)
+		return w.fishing:cast(1, request())
+	end,
+	invalid_point = function(): any
+		return setup().fishing:cast(1, request({ point = "far" }))
+	end,
+	too_far = function(): any
+		return setup().fishing:cast(1, request({ point = point(Fishing.MAX_CAST_DISTANCE + 1) }))
+	end,
+	no_zone = function(): any
+		return setup().fishing:cast(1, request({ zoneTier = NONE }))
+	end,
+	zone_locked = function(): any
+		return setup().fishing:cast(1, request({ zoneTier = 2, harpoonLevel = 1 }))
+	end,
+	inventory_full = function(): any
+		return setup().fishing:cast(1, request({ inventoryFull = true }))
+	end,
+}
+
+-- Reasons the service flags itself through `Fishing.flag` before the machine sees the cast.
+local SERVICE_CAST_FLAGS = { "not_a_vector3" }
+
+-- Every refusal reason written in the body of `Fishing.cast`, read from the source: a reason added there later
+-- shows up here without anybody remembering to list it.
+local function castReasonsInSource(): { [string]: boolean }
+	local source = fs.readFile("src/shared/Fishing/init.luau")
+	local from = string.find(source, "function Fishing.cast(", 1, true)
+	assert(from ~= nil, "Fishing.cast not found in the source")
+	local to = string.find(source, "\nend", from, true)
+	assert(to ~= nil, "the end of Fishing.cast not found in the source")
+	local body = string.sub(source, from :: number, to :: number)
+	local reasons: { [string]: boolean } = {}
+	for reason in string.gmatch(body, 'refuse%(self, key, "([%w_]+)"') do
+		reasons[reason] = true
+	end
+	for reason in string.gmatch(body, 'reason = "([%w_]+)"') do
+		reasons[reason] = true
+	end
+	return reasons
 end
 
 return {
@@ -495,5 +549,189 @@ return {
 		w2.fishing:cancel(1)
 		w2.fishing:leave(1)
 		assert(w2.fishing:cooldown(1) == 0, "a player who left leaves no cooldown behind")
+	end,
+
+	-- AS-035 · tell the player why a cast was refused ------------------------------------------------------------
+
+	every_non_flag_refusal_has_a_reason_the_client_can_show = function()
+		local explained: { string } = {}
+		local messages: { [string]: string } = {}
+		for reason, produce in CAST_REFUSAL_SCENARIOS do
+			local res = produce()
+			assert(
+				not res.ok and res.reason == reason,
+				"the scenario for " .. reason .. " gave " .. tostring(res.reason)
+			)
+			if res.suspicious ~= true then
+				table.insert(explained, reason)
+				local entry = Fishing.CAST_REFUSALS[reason]
+				assert(entry ~= nil and entry.explained == true, reason .. " is not a flag, so it must be explained")
+				local payload = Fishing.castRefusalPayload(res)
+				assert(type(payload) == "table", reason .. " must produce a CastRefused payload")
+				assert(payload.reason == reason, reason .. ": the payload carries the reason")
+				assert(
+					count(payload) == 1,
+					reason .. ": the payload is exactly { reason }, nothing else leaves the server"
+				)
+				assert(payload ~= res, reason .. ": the payload is a new table, never the machine's result")
+				local message = Fishing.castRefusalMessage(payload.reason)
+				assert(type(message) == "string" and #message > 0, reason .. " needs a message")
+				assert(
+					message ~= Fishing.CAST_REFUSAL_FALLBACK,
+					reason .. " needs its own message, not the generic one"
+				)
+				assert(message == entry.message, reason .. ": the message comes from the closed table")
+				assert(string.find(message, reason, 1, true) == nil, reason .. ": the raw reason is never shown")
+				assert(messages[message] == nil, reason .. " shares its message with " .. tostring(messages[message]))
+				messages[message] = reason
+			end
+		end
+		table.sort(explained)
+		assert(
+			table.concat(explained, ",") == "busy,cooldown,inventory_full,no_zone,zone_locked",
+			"the non-flag refusals are busy, cooldown, inventory_full, no_zone and zone_locked, got "
+				.. table.concat(explained, ",")
+		)
+		-- A locked zone tells the player what to do about it (GDD 3.A: a better harpoon opens it).
+		assert(
+			string.find(Fishing.castRefusalMessage("zone_locked"), "arpón", 1, true) ~= nil,
+			"zone_locked says a better harpoon is needed"
+		)
+	end,
+
+	flagged_refusals_are_not_explained = function()
+		local flagged = 0
+		for reason, produce in CAST_REFUSAL_SCENARIOS do
+			local res = produce()
+			if res.suspicious == true then
+				flagged += 1
+				assert(res.strikes == 1, reason .. " still counts its strike")
+				local entry = Fishing.CAST_REFUSALS[reason]
+				assert(
+					entry ~= nil and entry.explained == false,
+					reason .. " is a flag, so it is classified as not explained"
+				)
+				assert(entry.message == nil, reason .. " has no message at all")
+				assert(Fishing.castRefusalPayload(res) == nil, reason .. " must send nothing to the client")
+				assert(
+					Fishing.castRefusalMessage(reason) == Fishing.CAST_REFUSAL_FALLBACK,
+					reason .. " shows only the generic message even if a client is told it"
+				)
+			end
+		end
+		assert(flagged == 2, "too_far and invalid_point are the flags of Fishing.cast, got " .. flagged)
+
+		-- The flag the service raises itself (the argument was not a Vector3) is silent too.
+		local w = setup()
+		local outside = w.fishing:flag(1, "not_a_vector3")
+		assert(outside.suspicious == true and Fishing.castRefusalPayload(outside) == nil, "not_a_vector3 sends nothing")
+		assert(Fishing.CAST_REFUSALS.not_a_vector3.explained == false, "not_a_vector3 is classified as a flag")
+		-- Whatever the reason says, a result that counted a strike is never explained.
+		local disguised = w.fishing:flag(1, "busy")
+		assert(
+			disguised.suspicious == true and Fishing.castRefusalPayload(disguised) == nil,
+			"a strike is never explained"
+		)
+		assert(w.fishing:strikes(1) == 2, "both were counted")
+		-- A reason nobody classified is not sent either, and neither is a success or garbage.
+		assert(Fishing.castRefusalPayload({ ok = false, reason = "made_up" }) == nil, "unclassified: silent")
+		assert(Fishing.castRefusalPayload({ ok = false, reason = 42 }) == nil, "not a string: silent")
+		assert(Fishing.castRefusalPayload({ ok = true, reason = "busy" }) == nil, "an accepted cast has no refusal")
+		assert(Fishing.castRefusalPayload(nil) == nil, "nothing in, nothing out")
+
+		-- Flagged and in cooldown at once: the order of the checks in Fishing.cast decides (cooldown first), no strike
+		-- is counted, and only the reason leaves: not retryAfter.
+		local w2 = setup()
+		toBite(w2, 1)
+		w2.fishing:cancel(1)
+		local both = w2.fishing:cast(1, request({ point = point(Fishing.MAX_CAST_DISTANCE + 100) }))
+		assert(not both.ok and both.reason == "cooldown" and both.retryAfter ~= nil, "the cooldown check comes first")
+		assert(w2.fishing:strikes(1) == 0, "and it counts no strike")
+		local payload = Fishing.castRefusalPayload(both)
+		assert(type(payload) == "table" and payload.reason == "cooldown", "it is explained as a cooldown")
+		assert(payload.retryAfter == nil and count(payload) == 1, "retryAfter stays on the server")
+	end,
+
+	the_set_of_cast_refusal_reasons_is_closed = function()
+		local inSource = castReasonsInSource()
+		assert(count(inSource) >= 7, "expected the 7 reasons of Fishing.cast or more, found " .. count(inSource))
+		for reason in inSource do
+			local entry = Fishing.CAST_REFUSALS[reason]
+			assert(
+				type(entry) == "table" and type(entry.explained) == "boolean",
+				"Fishing.cast returns '" .. reason .. "' but CAST_REFUSALS does not say if it is explained or flagged"
+			)
+			assert(CAST_REFUSAL_SCENARIOS[reason] ~= nil, "add a scenario for '" .. reason .. "' to this spec")
+		end
+		local known: { [string]: boolean } = {}
+		for reason in inSource do
+			known[reason] = true
+		end
+		for _, reason in SERVICE_CAST_FLAGS do
+			known[reason] = true
+			local entry = Fishing.CAST_REFUSALS[reason]
+			assert(entry ~= nil and entry.explained == false, reason .. " is flagged by the service: never explained")
+		end
+		assert(count(Fishing.CAST_REFUSALS) > 0, "the closed table is not empty")
+		for reason, entry in Fishing.CAST_REFUSALS do
+			assert(known[reason] == true, "CAST_REFUSALS lists '" .. reason .. "', which no cast returns any more")
+			if entry.explained then
+				assert(
+					type(entry.message) == "string" and #entry.message > 0,
+					reason .. " is explained: needs a message"
+				)
+			else
+				assert(entry.message == nil, reason .. " is flagged: it must have no message")
+			end
+		end
+	end,
+
+	an_unknown_reason_shows_the_generic_message = function()
+		local generic = Fishing.CAST_REFUSAL_FALLBACK
+		assert(type(generic) == "string" and #generic > 0, "there is a generic message")
+		for _, reason in { "made_up", "", "BUSY", "busy ", "<b>hola</b>", "__index", "explained" } do
+			local message = Fishing.castRefusalMessage(reason)
+			assert(message == generic, "'" .. reason .. "' is unknown: generic message, got " .. tostring(message))
+		end
+		-- The reason is untrusted text from the network: anything that is not a string gets the generic message too.
+		for _, reason in { 42, true, {}, { reason = "busy" }, function() end } :: { any } do
+			assert(Fishing.castRefusalMessage(reason) == generic, "a " .. type(reason) .. " gets the generic message")
+		end
+		assert(Fishing.castRefusalMessage(nil) == generic, "nil gets the generic message")
+	end,
+
+	the_client_waits_out_the_bite_cooldown_after_giving_up_a_bite = function()
+		local base = 1.5
+		local long = Fishing.CANCEL_COOLDOWN_SECONDS + Fishing.CLIENT_RECAST_MARGIN_SECONDS
+		assert(Fishing.CLIENT_RECAST_MARGIN_SECONDS > 0, "a margin for the network delay of the cancel")
+		-- The client phases in which the server session is in `bite`: the tension, and after SubmitExtraction.
+		for _, phase in { "tension", "submitted" } do
+			local wait = Fishing.recastCooldownAfter(phase, base)
+			assert(wait >= Fishing.CANCEL_COOLDOWN_SECONDS, phase .. ": at least the server's cooldown, got " .. wait)
+			assert(wait == long, phase .. ": the server's cooldown plus the margin")
+		end
+		for _, phase in { "waiting", "idle", "made_up" } do
+			assert(
+				Fishing.recastCooldownAfter(phase, base) == base,
+				phase .. ": nothing was rolled, the short cooldown"
+			)
+		end
+		assert(Fishing.recastCooldownAfter(nil, base) == base, "no phase: the short cooldown")
+		assert(Fishing.recastCooldownAfter("tension", long + 10) == long + 10, "never shorter than the client's own")
+
+		-- A refusal that says the server may still be counting a bite cooldown: wait it out, do not get refused again.
+		assert(Fishing.recastCooldownAfterRefusal("cooldown", base) == long, "cooldown: wait the whole cooldown")
+		assert(Fishing.recastCooldownAfterRefusal("busy", base) == long, "busy: the stale session may have been a bite")
+		for _, reason in { "no_zone", "zone_locked", "inventory_full", "too_far", "made_up", 42, false } :: { any } do
+			assert(Fishing.recastCooldownAfterRefusal(reason, base) == base, tostring(reason) .. ": the short cooldown")
+		end
+		assert(Fishing.recastCooldownAfterRefusal(nil, base) == base, "no reason: the short cooldown")
+
+		-- Against the real machine: a cast sent that long after the cancel is accepted.
+		local w = setup()
+		toBite(w, 1)
+		w.fishing:cancel(1)
+		w.advance(Fishing.recastCooldownAfter("tension", base))
+		assert(w.fishing:cast(1, request()).ok, "the honest player is not refused")
 	end,
 }

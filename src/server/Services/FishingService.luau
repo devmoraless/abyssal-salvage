@@ -121,6 +121,16 @@ local function handleRefusal(player: Player, what: string, result: any)
 	end
 end
 
+-- Tells the player who cast why the cast was refused, and only that: the rule (which refusals are explained) and the
+-- payload ({ reason } and nothing else) are Fishing.castRefusalPayload. A flagged refusal gets nothing at all, so a
+-- modified client cannot tell it from a cast that is waiting for its bite.
+local function explainRefusal(player: Player, result: any)
+	local payload = Fishing.castRefusalPayload(result)
+	if payload ~= nil then
+		events.CastRefused:FireClient(player, payload)
+	end
+end
+
 local function luckContext(player: Player, profile: any): any
 	return {
 		harpoonLevel = profile.harpoonLevel,
@@ -183,6 +193,7 @@ local function onRequestCast(player: Player, point: any)
 	})
 	if not result.ok then
 		handleRefusal(player, "cast", result)
+		explainRefusal(player, result)
 		return
 	end
 	task.delay(result.biteAfter, tryBite, player, player.UserId, result.sessionId, BITE_RETRIES)
@@ -257,7 +268,15 @@ function FishingService.Init(deps: any)
 	})
 	limiter = RateLimit.new(Fishing.RATE_LIMITS, os.clock)
 	for _, name in
-		{ "BiteTriggered", "CatchRevealed", "GlobalAnnouncement", "RequestCast", "SubmitExtraction", "CancelFishing" }
+		{
+			"BiteTriggered",
+			"CastRefused",
+			"CatchRevealed",
+			"GlobalAnnouncement",
+			"RequestCast",
+			"SubmitExtraction",
+			"CancelFishing",
+		}
 	do
 		events[name] = getEvent(name)
 	end

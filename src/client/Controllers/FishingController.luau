@@ -4,6 +4,7 @@
 -- asks, and it pre-checks what it can so an honest player is never flagged (a cast beyond 65 studs is a strike).
 --
 --   idle --click/tap on water--> waiting --BiteTriggered--> tension --progress 100 %--> submitted --CatchRevealed--> idle
+--   waiting --CastRefused { reason }--> idle, with the reason shown (AS-035); the 14 s timeout stays as the fallback
 --
 -- Input: MouseButton1, a touch or Space hold the bar up during the tension. The pure rules are src/shared/Minigame; the
 -- screen is src/client/ui/minigame; the catch card and the sounds are AS-009 (this controller only goes back to idle when
@@ -95,25 +96,34 @@ local function drawLine(root: BasePart, position: Vector3)
 	table.insert(line, hand)
 end
 
--- Back to idle: hide the screen, remove the line, forget the held inputs. A short cooldown keeps a double click from
--- casting twice.
-local function reset()
+-- Back to idle: hide the screen, remove the line, forget the held inputs. `recastIn` is the seconds before the next cast:
+-- the short cooldown that keeps a double click from casting twice, or the server's cooldown after giving up a bite.
+local function reset(recastIn: number)
 	phase = "idle"
 	game = nil
 	table.clear(holds)
 	clearLine()
 	MinigameScreen.hide()
-	cooldownUntil = os.clock() + CAST_COOLDOWN_SECONDS
+	cooldownUntil = os.clock() + recastIn
 end
 
-local function cancel()
+-- Leaves the current cast without a catch. It always tells the server (CancelFishing), so whenever this client is idle
+-- the server holds no session for it: a session left behind would refuse every later cast as "busy".
+local function stop(recastIn: number)
 	if phase == "idle" then
 		return
 	end
 	if events then
 		events.CancelFishing:FireServer()
 	end
-	reset()
+	reset(recastIn)
+end
+
+-- The player gave up, died, or a timeout ended the cast. After the bite (the tension, or an extraction that was sent and
+-- never answered) the server session is in `bite` and cancelling it starts the server's recast cooldown: the shared
+-- Fishing module says how long to wait so the next cast is not refused.
+local function cancel()
+	stop(Fishing.recastCooldownAfter(phase, CAST_COOLDOWN_SECONDS))
 end
 
 local function tryCast(screenPosition: Vector2)
@@ -185,8 +195,24 @@ local function onBite(payload: any)
 	MinigameScreen.render(game)
 end
 
--- Why there was no bite. The server stays silent when it refuses a cast, so name the most likely reason: a zone that needs a
--- better harpoon (GDD section 3.A). Anything else gets the general hint.
+-- The server refused the cast and said why (CastRefused, only for refusals that are not flags). The payload is untrusted
+-- text from the network: the reason is only looked up in the closed table of the shared Fishing module, which answers
+-- the generic message for anything it does not know; the raw value is never shown.
+-- Leaving goes through `stop`, like the timeout: it removes the line and the wait screen and sends CancelFishing. This
+-- client has one cast in flight at most (it only casts from idle) and it is leaving it here, so the cancel never ends a
+-- session the player is still in; it clears one the server kept by mistake ("busy") and is a no-op otherwise. Nothing
+-- recasts on its own, so it cannot loop. With the phase back to idle the "no bite" timeout no longer fires for this cast.
+local function onCastRefused(payload: any)
+	if phase ~= "waiting" then
+		return
+	end
+	local reason: any = if type(payload) == "table" then payload.reason else nil
+	HUD.toast(Fishing.castRefusalMessage(reason), "warning", 5)
+	stop(Fishing.recastCooldownAfterRefusal(reason, CAST_COOLDOWN_SECONDS))
+end
+
+-- Why there was no bite, for the fallback timeout. The server says nothing for a flagged or rate-limited cast, so name
+-- the most likely reason: a zone that needs a better harpoon (GDD section 3.A). Anything else gets the general hint.
 local function noBiteMessage(): string
 	local tier = castTier
 	if tier ~= nil and tier > 1 then
@@ -216,7 +242,7 @@ local function onFrame(dt: number)
 		end
 	elseif phase == "submitted" then
 		if os.clock() > deadline then
-			reset()
+			cancel() -- no CatchRevealed: tell the server too, or its session stays in `bite` and every later cast is "busy"
 		end
 	end
 end
@@ -239,11 +265,13 @@ local function setup()
 	-- the formatter then merges the lines into one chained expression.
 	local biteTriggered = remotes:WaitForChild("BiteTriggered") :: RemoteEvent
 	local catchRevealed = remotes:WaitForChild("CatchRevealed") :: RemoteEvent
+	local castRefused = remotes:WaitForChild("CastRefused") :: RemoteEvent
 	uiController.open("minigame") -- builds the screen, hidden
 	biteTriggered.OnClientEvent:Connect(onBite)
+	castRefused.OnClientEvent:Connect(onCastRefused)
 	catchRevealed.OnClientEvent:Connect(function()
 		if phase == "submitted" then
-			reset() -- AS-009 shows the catch; this only goes back to idle
+			reset(CAST_COOLDOWN_SECONDS) -- AS-009 shows the catch; this only goes back to idle
 		end
 	end)
 

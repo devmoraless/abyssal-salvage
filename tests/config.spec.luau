@@ -149,6 +149,7 @@ return {
 			"TradeConfirm",
 			"TradeCancel",
 			"TradeStateChanged",
+			"CastRefused",
 		}
 		for _, name in events do
 			assert(Remotes.events[name] == name, "missing RemoteEvent " .. name)
@@ -160,5 +161,13 @@ return {
 		assert(count(Remotes.functions) == 2, "only GetProfile and GetBestiary are RemoteFunctions")
 		assert(Remotes.direction.RequestCast == "C2S" and Remotes.direction.CatchRevealed == "S2C", "directions")
 		assert(Remotes.direction.GlobalAnnouncement == "S2C_ALL", "announcements go to everyone")
+	end,
+
+	-- AS-035: the server tells the one player who cast why the cast was refused. Payload { reason: string }.
+	cast_refused_is_declared_server_to_client = function()
+		assert(Remotes.events.CastRefused == "CastRefused", "CastRefused must be declared as a RemoteEvent")
+		assert(Remotes.direction.CastRefused == "S2C", "CastRefused goes from the server to one client only")
+		assert(Remotes.functions.CastRefused == nil, "CastRefused is an event, not a RemoteFunction")
+		assert(count(Remotes.direction) == count(Remotes.events), "every RemoteEvent has exactly one direction")
 	end,
 }
