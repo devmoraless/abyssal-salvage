@@ -6,7 +6,7 @@
 - Why: DataService clears profiles[player] on a lost session; Rng clamps kg to the species range and nothing multiplies it; existing tests report NeonRay at 900 kg and cannot be edited
 - Failing: None. smoke --affected prints PRODUCT_UNVERIFIED; no Studio playtest
 - Commands: lune run tests leaderboard; selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl; bash .uak/bin/design-lint; bash .uak/bin/smoke --affected
-- Next: Wait for re-review of SHA 3feefb5
+- Next: Integrated in main: 193303da875630730c23ce9f434cdbebb5add574 (recorded by devmoraless-3)
 
 ## History
 - 1795905711 | CLAIMED | devmoraless-3 | claim; next: write the top-5 insert rules in `tests/leaderboard.spec.luau` | Harness: unknown | Model: unknown
@@ -16,3 +16,4 @@
 - 1795906986 | REVIEW | devmoraless-3 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/20; evidence: lune run tests leaderboard exit 0 (16 passed, 0 failed); selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl exit 0 (154 passed, 0 failed); design-lint DESIGN_LINT_PASS; smoke --affected exit 0 (secret scan only, PRODUCT_UNVERIFIED). Service read, not run: no Studio playtest · red at da10a36:   C:\Roblo1\abyssal-salvage-wt\as-013\tests\leaderboard.spec:524: assertion failed!; reviewer: - | Harness: unknown | Model: unknown
 - 1795907048 | REVIEW | devmoraless-3 | checkpoint; next: Wait for re-review of SHA 3feefb5 | Harness: unknown | Model: unknown
 - 1795907201 | REVIEW | david-r | review; approve; SHA 3feefb5109988ffb7e63fcc4049f961f06aef344; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1796049352 | INTEGRATED | devmoraless-3 | integrate; recorded by devmoraless-3; PR https://github.com/devmoraless/abyssal-salvage/pull/20; merged 193303da875630730c23ce9f434cdbebb5add574; proof ancestry | Harness: unknown | Model: unknown
