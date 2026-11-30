@@ -12,3 +12,4 @@
 - 1796063891 | CLAIMED | devmoraless-2 | claim; next: read `docs/art/STYLE.md` and generate the NeonRay first (the LanternFish came with AS-026) | Harness: unknown | Model: unknown
 - 1796067201 | CLAIMED | devmoraless-2 | checkpoint; next: PR, internal reviewer, then AS-028 (harpoons and props) | Harness: unknown | Model: unknown
 - 1796067241 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/36; evidence: lune run tests generatedcreatures exit 0 (6 passed); full gate + design-lint exit 0; 8 creatures generated and judged in Studio, lineup and 9 close-ups in docs/screens/AS-027; Studio left clean · red at 19bdc52: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
+- 1796067416 | REVIEW | devmoraless-4 | review; reject; SHA a44ae10fe63931a3251087a8ea20e83ef407344d; reviewer devmoraless-4 | Harness: claude-code | Model: claude-sonnet-5-5
