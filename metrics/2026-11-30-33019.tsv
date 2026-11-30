@@ -29,6 +29,7 @@
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
+# ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 1795907723	integrate	AS-037	0	-	23985	devmoraless-1	other
 1795907731	status	AS-026	0	-	7633	-	other
 1795907808	review	AS-026	0	-	9125	david-r	other
@@ -383,3 +384,17 @@
 1796070413	integrate	AS-040	0	-	21373	devmoraless-2	claude-code
 1796070428	integrate	AS-043	0	-	14409	devmoraless-2	claude-code
 1796073183	hook-digest	-	0	-	6730	-	claude-code
+1796073839	done	AS-028	0	-	29903	devmoraless-5	claude-code
+1796073861	next	-	0	-	11261	devmoraless-2	claude-code
+1796073871	review	AS-028	0	-	18524	devmoraless-4	claude-code
+1796073874	status	-	0	-	5052	devmoraless-2	claude-code
+1796073874	status	AS-028	0	-	2450	devmoraless-4	claude-code
+1796073891	status	-	0	-	10148	devmoraless-2	claude-code
+1796073909	graph	-	0	-	16914	devmoraless-2	claude-code
+1796073944	review	AS-028	0	-	12368	devmoraless-4	claude-code
+1796073957	claim	AS-032	0	-	23855	devmoraless-2	claude-code
+1796073961	inbox	-	0	-	3759	devmoraless-2	claude-code
+1796073979	status	AS-028	0	-	12166	devmoraless-2	claude-code
+1796074156	done	AS-028	3	not-owner	7210	devmoraless-2	claude-code
+1796074175	integrate	AS-028	0	-	12504	devmoraless-2	claude-code
+1796074467	done	AS-032	0	-	29118	devmoraless-2	claude-code
