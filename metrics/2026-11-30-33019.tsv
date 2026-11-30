@@ -24,6 +24,7 @@
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
+# ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 1795907723	integrate	AS-037	0	-	23985	devmoraless-1	other
 1795907731	status	AS-026	0	-	7633	-	other
 1795907808	review	AS-026	0	-	9125	david-r	other
@@ -347,3 +348,14 @@
 1796068105	done	AS-043	0	-	26605	devmoraless-3	other
 1796068115	status	AS-043	0	-	9539	devmoraless-3	other
 1796068209	status	-	0	-	6223	-	claude-code
+1796068219	review	AS-027	0	-	15456	devmoraless-4	claude-code
+1796068222	status	AS-027	0	-	2620	devmoraless-4	claude-code
+1796068239	review	AS-043	0	-	27286	david-r	other
+1796068248	status	AS-043	0	-	2486	david-r	other
+1796068265	claim	AS-028	0	-	47676	devmoraless-5	claude-code
+1796068272	inbox	-	0	-	5992	devmoraless-5	claude-code
+1796068290	review	AS-027	0	-	15946	devmoraless-4	claude-code
+1796068378	red	AS-028	0	-	1135	devmoraless-5	claude-code
+1796068416	checkpoint	AS-028	0	-	13550	devmoraless-5	claude-code
+1796068419	status	AS-027	0	-	2444	devmoraless-5	claude-code
+1796068788	review	AS-043	0	-	11049	david-r	other
