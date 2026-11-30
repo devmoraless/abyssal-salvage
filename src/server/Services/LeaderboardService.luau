@@ -25,7 +25,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared:WaitForChild("Assets"))
 local Leaderboard = require(Shared:WaitForChild("Leaderboard"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 local Theme = require(Shared:WaitForChild("Theme"))
 local Config = Shared:WaitForChild("Config")
 local CreaturesConfig = require(Config:WaitForChild("CreaturesConfig"))
@@ -54,25 +54,6 @@ local ready = false -- true once Init built the board
 local present: { [Player]: boolean } = {}
 -- Players who left. Weak keys: an entry lives only as long as something else still holds the Player.
 local gone: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-
--- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
-end
 
 -- A label for text that may hold a display name: RichText stays off, so markup in a name is shown as typed.
 local function newLabel(name: string, parent: Instance, font: Enum.Font, color: Color3): TextLabel
@@ -295,7 +276,7 @@ end
 function LeaderboardService.Init(deps: any)
 	dataService = deps.DataService
 	board = Leaderboard.new({ clock = os.clock, species = CreaturesConfig.byId })
-	updated = getEvent("LeaderboardUpdated")
+	updated = Net.getEvent(ReplicatedStorage, Instance.new, "LeaderboardUpdated")
 	ready = true
 end
 

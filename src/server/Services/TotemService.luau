@@ -21,7 +21,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RateLimit = require(Shared:WaitForChild("RateLimit"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 local Theme = require(Shared:WaitForChild("Theme"))
 local Totem = require(Shared:WaitForChild("Totem"))
 
@@ -43,25 +43,6 @@ local rippling = false
 local lastRequest: { [number]: number } = {} -- UserId -> os.clock() of their last accepted request
 local DEBOUNCE_SECONDS = 2
 local HOLD_SECONDS = 1 -- hold the prompt this long: a stray tap must not spend the player's coins
-
--- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
-end
 
 local function clock(): number
 	return Workspace:GetServerTimeNow()
@@ -156,7 +137,7 @@ end
 -- What every activation does once the buff is on, however it was paid: tell the clients, name the benefactor, ripples.
 local function afterActivation(name: string)
 	publish()
-	getEvent("GlobalAnnouncement"):FireAllClients({
+	Net.getEvent(ReplicatedStorage, Instance.new, "GlobalAnnouncement"):FireAllClients({
 		text = string.format(
 			"%s activó el Tótem de Sonar Global: más suerte y picadas más rápidas para todos.",
 			name
@@ -214,7 +195,7 @@ local function request(player: Player)
 		-- Tell this player why nothing happened (a toast through Notice); the rate limit and the debounce bound how often.
 		local notice = Totem.refusalNotice(result.reason)
 		if notice then
-			getEvent("Notice"):FireClient(player, notice)
+			Net.getEvent(ReplicatedStorage, Instance.new, "Notice"):FireClient(player, notice)
 		end
 		return
 	end
@@ -241,14 +222,14 @@ function TotemService.Init(deps: any)
 	eventService = deps.EventService
 	totem = Totem.new(clock)
 	limiter = RateLimit.new({ ActivateTotem = { calls = 3, window = 10 } }, os.clock)
-	stateChanged = getEvent("EventStateChanged")
-	getEvent("ActivateTotem")
-	getEvent("GlobalAnnouncement")
-	getEvent("Notice")
+	stateChanged = Net.getEvent(ReplicatedStorage, Instance.new, "EventStateChanged")
+	Net.getEvent(ReplicatedStorage, Instance.new, "ActivateTotem")
+	Net.getEvent(ReplicatedStorage, Instance.new, "GlobalAnnouncement")
+	Net.getEvent(ReplicatedStorage, Instance.new, "Notice")
 end
 
 function TotemService.Start()
-	getEvent("ActivateTotem").OnServerEvent:Connect(request)
+	Net.getEvent(ReplicatedStorage, Instance.new, "ActivateTotem").OnServerEvent:Connect(request)
 	ProximityPromptService.PromptTriggered:Connect(onPromptTriggered)
 	Players.PlayerAdded:Connect(function(player: Player)
 		stateChanged:FireClient(player, fullState())

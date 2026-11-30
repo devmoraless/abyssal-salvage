@@ -6,8 +6,9 @@
 -- mobile thumbstick sits bottom left and the jump button bottom right. Two chips in a row, the zone chip under them,
 -- the banner slot under that. A screen module: UIController opens it by name ("hud"); HudController does that at start.
 --
--- Data: other code calls HUD.setCoins / setHarpoonLevel / setBanner. When the server fires ProfileUpdated (its payload is
--- "the profile fields the UI shows"), the HUD listens and calls the setters itself.
+-- Data: other code calls HUD.setCoins / setHarpoonLevel / setBanner. The coins and the harpoon level come from the
+-- shared ClientState store (AS-039): the HUD subscribes while it is open and calls the two setters itself. It does not
+-- connect to ProfileUpdated; HudController is the one script that does, and it feeds the store.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -15,6 +16,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Theme = require(Shared:WaitForChild("Theme"))
 local MapLayout = require(Shared:WaitForChild("MapLayout"))
+local ClientState = require(Shared:WaitForChild("ClientState"))
 local Kit = require("./kit")
 local Strings = require("@self/Strings")
 
@@ -165,27 +167,11 @@ function HUD.Open()
 		end)
 	)
 
-	-- ProfileUpdated is created by the server when a service first fires it: wait for it without blocking.
-	task.spawn(function()
-		local remotes = ReplicatedStorage:WaitForChild("Remotes", 30)
-		local event = if remotes then remotes:WaitForChild("ProfileUpdated", 30) else nil
-		if event == nil or state == nil then
-			return
-		end
-		table.insert(
-			state.connections,
-			(event :: RemoteEvent).OnClientEvent:Connect(function(payload: any)
-				if type(payload) ~= "table" then
-					return
-				end
-				if type(payload.coins) == "number" then
-					HUD.setCoins(payload.coins)
-				end
-				if type(payload.harpoonLevel) == "number" then
-					HUD.setHarpoonLevel(payload.harpoonLevel)
-				end
-			end)
-		)
+	-- Coins and harpoon level: the store calls back at once with what it holds (the defaults until the server's first
+	-- ProfileUpdated has arrived, the real numbers if it already has), then after every change.
+	state.unsubscribe = ClientState.subscribe(function(value: ClientState.Value)
+		HUD.setCoins(value.coins)
+		HUD.setHarpoonLevel(value.harpoonLevel)
 	end)
 end
 
@@ -195,6 +181,7 @@ function HUD.Close()
 	end
 	local old = state
 	state = nil
+	old.unsubscribe()
 	for _, connection in old.connections do
 		connection:Disconnect()
 	end
