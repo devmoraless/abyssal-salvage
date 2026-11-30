@@ -1,7 +1,7 @@
 # STATE
 
 Phase: execution
-Updated: 1796065939
+Updated: 1796065986
 AVAILABLE: AS-019 AS-020 AS-024 AS-025 AS-028 AS-032 AS-039 AS-040 AS-042 AS-043 
 CLAIMED: AS-027 
 BLOCKED: -
@@ -13,16 +13,16 @@ Claims (first 24; status --task ID shows detail):
 AS-017 | REVIEW | devmoraless-4 | until 1796149814
 AS-022 | REVIEW | devmoraless-1 | until 1796150956
 AS-027 | CLAIMED | devmoraless-2 | until 1796078291
-AS-038 | REVIEW | devmoraless-3 | until 1796152339
+AS-038 | REVIEW | devmoraless-3 | until 1796152386
 AS-041 | REVIEW | devmoraless-5 | until 1796152094
 
 Blockers: BLOCKED tasks; use status --task ID --summary.
 Current decisions (last 5):
-- 1796062875 | AS-017 | GetBestiary already declared as a RemoteFunction: only a service was missing; launcher button at the left edge | Why: no service answered GetBestiary and no
 - 1796063414 | AS-017 | BestiaryService added outside Paths (GetBestiary had no handler); 3 LOW findings left as debt | Why: a UI change would invalidate the critic verdict
 - 1796063839 | AS-022 | Spec has no criterion numbers: ids are section + bullet position (37). Items the code does not do yet are kept as GAP items; Roblox dashboard statements are
 - 1796063940 | AS-022 | none new | Why: -
 - 1796065683 | AS-041 | listeners run under pcall in a thread from an injected spawn (task.spawn in the service), catch notify placed after CatchRevealed and GlobalAnnouncement | W
+- 1796065986 | AS-038 | a forced save never joins a write in flight: it waits, then callers waiting together share one later write; inside the 6 s interval it waits (max 30 s total
 
 Global next step: available P0; else review PRs, tests, demo, rehearsal.
 Why: bounded snapshot to resume without rereading history.
