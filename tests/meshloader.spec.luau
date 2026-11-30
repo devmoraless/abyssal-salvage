@@ -180,6 +180,72 @@ return {
 		end
 	end,
 
+	cancelling_the_first_caller_does_not_strand_the_others = function()
+		local calls = 0
+		local service = {}
+		function service.CreateMeshPartAsync(_self: any, _meshId: string): any
+			calls += 1
+			task.wait(0.05)
+			local part = Instance.new("MeshPart")
+			part.Size = roblox.Vector3.new(2, 2, 2)
+			return part
+		end
+		local l = MeshLoader.new({
+			env = env,
+			assetService = service,
+			manifest = { Fish = entry() },
+			warn = function() end,
+			spawn = task.spawn,
+		})
+		local results: { any } = {}
+		local first = task.spawn(function()
+			results[1] = l.creature("Fish")
+		end)
+		for i = 2, 5 do
+			task.spawn(function()
+				results[i] = l.creature("Fish")
+			end)
+		end
+		task.cancel(first) -- the caller that started the load goes away while it yields
+		task.wait(0.3)
+		for i = 2, 5 do
+			assert(results[i] ~= nil, "caller " .. i .. " still gets its model")
+		end
+		local later = l.creature("Fish")
+		assert(later ~= nil, "a later caller does not hang or fail")
+		assert(calls == 1, "still one engine call, got " .. calls)
+	end,
+
+	a_load_that_errors_after_the_mesh_arrives_wakes_every_waiter = function()
+		local service = {}
+		function service.CreateMeshPartAsync(_self: any, _meshId: string): any
+			task.wait(0.02)
+			return 5 -- not a MeshPart: setting TextureID on it throws inside the load
+		end
+		local l = MeshLoader.new({
+			env = env,
+			assetService = service,
+			manifest = { Fish = entry() },
+			warn = function() end,
+			spawn = task.spawn,
+		})
+		local returned = 0
+		for _ = 1, 4 do
+			task.spawn(function()
+				assert(l.creature("Fish") == nil, "a broken load returns nil")
+				returned += 1
+			end)
+		end
+		task.wait(0.2)
+		assert(returned == 4, "every waiter came back, got " .. returned)
+	end,
+
+	validate_rejects_an_absurd_base_scale = function()
+		assert(MeshLoader.validate("A", entry({ baseScale = 1e9 })) == false, "1e9 is not a scale")
+		assert(MeshLoader.validate("B", entry({ baseScale = 1e300 })) == false, "1e300 is not a scale")
+		assert(MeshLoader.validate("C", entry({ baseScale = 100 })) == true, "the limit itself is allowed")
+	end,
+
 	a_failed_id_is_retried_after_the_window = function()
 		local now = 0
 		local service, calls = fakeAssetService({ ["rbxassetid://111"] = true })

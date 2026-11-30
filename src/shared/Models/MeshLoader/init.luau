@@ -30,10 +30,12 @@ export type Deps = {
 	manifest: { [string]: Entry },
 	warn: ((message: string) -> ())?,
 	clock: (() -> number)?, -- seconds, defaults to os.clock; only the failure retry window reads it
-	spawn: ((thread) -> ())?, -- how a caller that waited for a load is resumed; defaults to coroutine.resume
+	spawn: ((any, ...any) -> ())?, -- task.spawn in Studio; runs the load in its own thread, resumes waiting callers
 }
 
 local FAILURE_RETRY_SECONDS = 60
+local MAX_BASE_SCALE = 100 -- a generated mesh is 1-2 studs; 100 is already a 150-stud model
+local WAKE = {} -- the token that ends a caller's wait for a load
 local ASSET_ID_PATTERN = "^rbxassetid://%d+$"
 local STATUSES = { candidate = true, approved = true, rejected = true }
 local KINDS = { creature = true, harpoon = true, prop = true }
@@ -66,8 +68,8 @@ function MeshLoader.validate(id: string, entry: any): (boolean, string?)
 	if not STATUSES[entry.status] then
 		return false, id .. ": status must be candidate, approved or rejected"
 	end
-	if not isFinite(entry.baseScale) or entry.baseScale <= 0 then
-		return false, id .. ": baseScale must be a positive finite number"
+	if not isFinite(entry.baseScale) or entry.baseScale <= 0 or entry.baseScale > MAX_BASE_SCALE then
+		return false, id .. ": baseScale must be a number above 0 and at most " .. MAX_BASE_SCALE
 	end
 	local offset = entry.holdOffset
 	if type(offset) ~= "table" or not isFinite(offset[1]) or not isFinite(offset[2]) or not isFinite(offset[3]) then
@@ -113,10 +115,16 @@ function MeshLoader.new(deps: Deps)
 	local env = deps.env
 	local report = deps.warn or warn
 	local clock = deps.clock or os.clock
-	-- Studio has `task`, Lune does not: the default resumes a waiting caller with the coroutine library.
-	local resume: (thread) -> () = deps.spawn or function(thread: thread)
-		coroutine.resume(thread)
-	end
+	-- Studio has `task`, Lune does not (its tests inject task.spawn): the default uses the coroutine library. Like
+	-- task.spawn it takes a function to run in a new thread, or a suspended thread to resume, plus arguments.
+	local start: (any, ...any) -> () = deps.spawn
+		or function(work: any, ...: any)
+			if type(work) == "thread" then
+				coroutine.resume(work, ...)
+			else
+				coroutine.wrap(work)(...)
+			end
+		end
 	-- One MeshPart per id (the expensive CreateMeshPartAsync runs once); callers get clones.
 	local templates: { [string]: any } = {}
 
@@ -131,6 +139,33 @@ function MeshLoader.new(deps: Deps)
 	local waiting: { [string]: { thread } } = {}
 	local failedAt: { [string]: number } = {}
 
+	-- Runs in its own thread. Every exit path clears the pending marker and wakes the waiters that are still alive.
+	local function load(id: string, entry: Entry)
+		local ok, built = pcall(function()
+			local part = deps.assetService:CreateMeshPartAsync(entry.meshId)
+			part.TextureID = entry.textureId
+			part.Size = part.Size * entry.baseScale
+			return part
+		end)
+		local succeeded = ok and built ~= nil
+		if succeeded then
+			templates[id] = built
+			failedAt[id] = nil
+		else
+			failedAt[id] = clock()
+		end
+		local queued = waiting[id]
+		waiting[id] = nil
+		if not succeeded then
+			pcall(report, string.format("MeshLoader: %s (%s) did not load: %s", id, entry.meshId, tostring(built)))
+		end
+		for _, thread in queued or {} do
+			if coroutine.status(thread) == "suspended" then -- a cancelled caller is dead: skip it
+				start(thread, WAKE)
+			end
+		end
+	end
+
 	local function template(id: string, entry: Entry): any?
 		local cached = templates[id]
 		if cached then
@@ -142,32 +177,21 @@ function MeshLoader.new(deps: Deps)
 			return nil
 		end
 		local queue = waiting[id]
-		if queue ~= nil then
-			table.insert(queue, coroutine.running())
-			coroutine.yield()
-			return templates[id] or nil
+		if queue == nil then
+			queue = {}
+			waiting[id] = queue
+			-- The load runs in its own thread, so cancelling or killing this caller cannot strand the others.
+			start(load, id, entry)
+			if waiting[id] ~= queue then
+				return templates[id] or nil -- it finished without yielding
+			end
 		end
-		waiting[id] = {}
-		local ok, built = pcall(function()
-			return deps.assetService:CreateMeshPartAsync(entry.meshId)
-		end)
-		local result: any? = nil
-		if ok and built ~= nil then
-			built.TextureID = entry.textureId
-			built.Size = built.Size * entry.baseScale
-			templates[id] = built
-			failedAt[id] = nil
-			result = built
-		else
-			failedAt[id] = clock()
-			report(string.format("MeshLoader: %s (%s) did not load: %s", id, entry.meshId, tostring(built)))
-		end
-		local queued = waiting[id]
-		waiting[id] = nil
-		for _, thread in queued do
-			resume(thread)
-		end
-		return result
+		table.insert(queue, coroutine.running())
+		-- Only our token ends the wait: a thread woken early by other code goes back to waiting.
+		repeat
+			local woken = coroutine.yield()
+		until woken == WAKE
+		return templates[id] or nil
 	end
 
 	local function attach(part: any, name: string, entry: Entry)
