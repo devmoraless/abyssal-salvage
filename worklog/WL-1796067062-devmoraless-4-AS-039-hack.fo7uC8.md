@@ -6,10 +6,11 @@
 - Why: a RemoteEvent hands its queued events to the first connection only, so one connection plus a replaying store removes the start-order dependency
 - Failing: none; acceptance item 5 (Studio check, docs/playtest.md 1.5) not done: no Studio access
 - Commands: lune run tests clientstate; selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl; bash .uak/bin/design-lint; bash .uak/bin/smoke --affected
-- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/38; run .uak/bin/smoke
+- Next: Integrated in main: 6a11500d591658060479420cb0b5978e5fbaf3f1 (recorded by devmoraless-2)
 
 ## History
 - 1796067062 | CLAIMED | devmoraless-4 | claim; next: write the store in `tests/clientstate.spec.luau`, then move both listeners to it | Harness: unknown | Model: unknown
 - 1796067595 | CLAIMED | devmoraless-4 | checkpoint; next: uak done, then wait for review of c75bd91; a human runs the Studio check | Harness: unknown | Model: unknown
 - 1796067635 | REVIEW | devmoraless-4 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/38; evidence: lune run tests clientstate exit 0 (16 passed, 0 failed); selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl exit 0 (342 passed, 0 failed; main 326); design-lint DESIGN_LINT_PASS; smoke --affected exit 0; luau-lsp analyze: 49 type errors on main and the same 49 here, none in this PR's files. Criteria 1-4 met (tests + reading the client code; client code not run: no Studio). Criterion 5 NOT DONE: Studio check owed (docs/playtest.md 1.5: stored profile at harpoon level 2+, cast at once, Visor.Size.Y.Scale reads 0.208 at level 2, not 0.2). · red at 5fcf89b: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 5fcf89b: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
 - 1796068018 | REVIEW | david-r | review; approve; SHA c75bd9149cfab349d1b13740453ddba03cbbb9f2; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1796070367 | INTEGRATED | devmoraless-2 | integrate; recorded by devmoraless-2; PR https://github.com/devmoraless/abyssal-salvage/pull/38; merged 6a11500d591658060479420cb0b5978e5fbaf3f1; proof ancestry | Harness: claude-code | Model: claude-sonnet-5-5
