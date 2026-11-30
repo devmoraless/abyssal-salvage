@@ -1,6 +1,6 @@
 # NeonRay (Uncommon, zone 1) · approved on try 2 of 3
 
-Budget 3,000 triangles · `maxTriangles` size hint 2.8 x 0.9 x 2.4 · final longest side 5 studs (`baseScale` 2.026).
+Budget 3,000 triangles (measured 1,848) · raw mesh as generated 2.47 x 0.54 x 2.40 studs (the size hint 2.8 x 0.9 x 2.4 given to `generate_mesh` is only a hint, the generator does not obey it) · `baseScale` 2.026 gives a final 5.00 x 1.09 x 4.86, longest side 5 studs.
 
 ## Prompt (try 2, the approved one)
 ```

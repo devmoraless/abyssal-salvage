@@ -1,6 +1,6 @@
 # AstralJelly (Uncommon, zone 2) · approved on try 2 of 3
 
-Budget 3,000 triangles · size hint 1.8 x 2 x 1.8 · final longest side 4.5 studs (`baseScale` 2.25).
+Budget 3,000 triangles (measured 2,810) · raw mesh as generated 1.71 x 2.00 x 1.65 studs (the size hint 1.8 x 2 x 1.8 given to `generate_mesh` is only a hint) · `baseScale` 2.25 gives a final 3.85 x 4.50 x 3.71, longest side 4.5 studs.
 
 ## Prompt (try 2, the approved one)
 ```

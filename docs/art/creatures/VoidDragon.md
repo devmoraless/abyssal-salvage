@@ -1,6 +1,6 @@
 # VoidDragon (Singularity, zone 3) · approved on try 1 of 3 · the showpiece
 
-Budget 8,000 triangles · size hint 3 x 2.2 x 4 · final longest side 14 studs (`baseScale` 5.554), the biggest creature.
+Budget 8,000 triangles (measured 7,850) · raw mesh as generated 2.52 x 2.20 x 2.09 studs (the size hint 3 x 2.2 x 4 given to `generate_mesh` is only a hint; the dragon came out upright, not long) · `baseScale` 5.554 gives a final 14.00 x 12.22 x 11.61, longest side 14 studs, the biggest creature.
 
 ## Prompt (try 1, the approved one)
 ```

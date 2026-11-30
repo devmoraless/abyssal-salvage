@@ -1,6 +1,8 @@
 # CrystalLeviathan (Epic, zone 3) · approved on try 3 of 3 (the weakest of the nine)
 
-Budget 5,000 triangles · size hint 1.8 x 2.4 x 1.8 · final longest side 9 studs (`baseScale` 4.538).
+Budget 5,000 triangles (measured 4,602) · raw mesh as generated 1.09 x 1.98 x 1.80 studs (the size hint 1.8 x 2.4 x 1.8 given to `generate_mesh` is only a hint) · `baseScale` 4.538 gives a final 4.95 x 8.99 x 8.17, longest side 9 studs.
+
+**Acceptance gap:** the task asks that rarer species look more impressive. This Epic creature does not: it is plainer than the Rare SunkenRelic and the Mythic ChronosAnomaly, and less impressive than the other Epic, the ReactorCore. It reached the 3-try cap; see Notes.
 
 ## Prompt (try 3, the approved one)
 ```

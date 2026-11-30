@@ -1,6 +1,6 @@
 # SunkenRelic (Rare, zone 1) · approved on try 3 of 3
 
-Budget 5,000 triangles · size hint 1.8 x 1.8 x 1.8 · final longest side 4 studs (`baseScale` 2.222).
+Budget 5,000 triangles (measured 4,816) · raw mesh as generated 1.66 x 1.80 x 1.76 studs (the size hint 1.8 x 1.8 x 1.8 given to `generate_mesh` is only a hint) · `baseScale` 2.222 gives a final 3.69 x 4.00 x 3.91, longest side 4 studs.
 
 ## Prompt (try 3, the approved one)
 ```
@@ -13,7 +13,7 @@ Run with `segmentation: none`.
 | ---: | :--- | ---: | :--- |
 | 1 | `rbxassetid://120259998650026` / `rbxassetid://115651402926582` | 4,886 | Rejected: light periwinkle blue helmet with tan barnacles, not dark. |
 | 2 | `rbxassetid://106400788691008` / `rbxassetid://135130713327794` | 4,794 | Rejected: lilac helmet with coral blocks and an uncracked pale-blue visor (the word "barnacles" pulled in pastel colors). |
-| 3 | `rbxassetid://101734331416479` / `rbxassetid://135159983286965` | 4,816 | **Approved.** Reads as an ancient diving helmet, slate grey with bone-colored fittings, no pink or coral. |
+| 3 | `rbxassetid://101734331416479` / `rbxassetid://135159983286965` | 4,816 | **Approved.** Reads as an ancient diving helmet, slate grey with bone-colored and copper-orange fittings (the rim is copper-orange); no pink. |
 
 ## Notes
 - Approved at the limit of 3 tries. The body is mid grey, not near-black; the cracked visor is pale blue glass with a dark crack, not a glowing cyan crack as asked. The silhouette is the strongest of the Rare species, so it stays.

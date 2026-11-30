@@ -1,6 +1,6 @@
 # ReactorCore (Epic, zone 2) · approved on try 1 of 3
 
-Budget 5,000 triangles · size hint 2 x 2 x 2 · final longest side 6 studs (`baseScale` 3).
+Budget 5,000 triangles (measured 4,960) · raw mesh as generated 2.00 x 1.99 x 1.98 studs (the size hint was 2 x 2 x 2) · `baseScale` 3 gives a final 6.00 x 5.97 x 5.94, longest side 6 studs.
 
 ## Prompt (try 1, the approved one)
 ```

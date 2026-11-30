@@ -1,6 +1,6 @@
 # SpectralSquid (Rare, zone 2) · approved on try 2 of 3
 
-Budget 5,000 triangles · size hint 1.4 x 3 x 1.4 · final longest side 7 studs (`baseScale` 5).
+Budget 5,000 triangles (measured 4,874) · raw mesh as generated 1.40 x 1.27 x 1.30 studs (the size hint 1.4 x 3 x 1.4 given to `generate_mesh` was ignored: the squid came out compact, not tall) · `baseScale` 5 gives a final 7.00 x 6.35 x 6.50, longest side 7 studs.
 
 ## Prompt (try 2, the approved one)
 ```

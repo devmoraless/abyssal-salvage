@@ -1,6 +1,6 @@
 # ChronosAnomaly (Mythic, zone 3) · approved on try 1 of 3
 
-Budget 8,000 triangles · size hint 2.2 x 2.2 x 1 · final longest side 8 studs (`baseScale` 3.636).
+Budget 8,000 triangles (measured 6,139) · raw mesh as generated 2.20 x 2.20 x 0.91 studs (the size hint was 2.2 x 2.2 x 1) · `baseScale` 3.636 gives a final 8.00 x 8.00 x 3.31, longest side 8 studs.
 
 ## Prompt (try 1, the approved one)
 ```
