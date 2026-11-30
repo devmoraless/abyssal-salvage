@@ -12,6 +12,8 @@ return {
 		luckBonus = 0.25,
 		biteSpeedBonus = 0.15,
 		durationSeconds = 15 * 60,
+		-- TO VALIDATE (a human chose 300): the coin price of one activation. The reasoning is in src/shared/Totem.
+		coinPrice = 300,
 	},
 	-- Ghost Merchant: appears 10 minutes every hour.
 	merchant = {
