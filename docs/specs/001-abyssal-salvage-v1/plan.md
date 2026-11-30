@@ -41,9 +41,10 @@ The human only supervises, so the map and the models are code, not hand-built St
 Checked on 2026-11-27 in Studio: `generate_mesh` returns a MeshPart whose `MeshId` and `TextureID` are permanent
 `rbxassetid://` assets on the account that owns Studio, and `AssetService:CreateMeshPartAsync` rebuilds the mesh from
 the ID alone. So only text goes into Git:
-- `src/shared/Models/Generated.luau`, the manifest: per model ID, `meshId`, `textureId`, `prompt`, `maxTriangles`,
-  `baseScale` (generated meshes come out about 1–2 studs), `holdOffset`, `generatedAt` and `status`
-  (`candidate` / `approved` / `rejected`).
+- `src/shared/Models/Generated.luau`, the manifest: per model ID, `kind` (`creature` / `harpoon` / `prop`: it decides
+  whether the loader builds a Model with a `HoldPoint`, a Tool with a `Tip`, or a plain Model), `meshId`, `textureId`,
+  `prompt`, `maxTriangles`, `baseScale` (generated meshes come out about 1–2 studs), `holdOffset`, `generatedAt` and
+  `status` (`candidate` / `approved` / `rejected`). Harpoon IDs are `Harpoon_<level>`.
 - `docs/art/STYLE.md`, the art direction every prompt follows (deep-sea, bioluminescent, one consistent look), and
   `docs/art/prompts.md`, the exact prompt per model.
 - `src/shared/Models/MeshLoader/` builds a model on the server: `CreateMeshPartAsync(meshId)`, sets `TextureID`, scales
@@ -121,6 +122,7 @@ Every remote is declared in `src/shared/Remotes.luau`. The server creates them; 
 | BuyMerchantItem | C→S | `itemId: string` |
 | TradeRequest / TradeRespond / TradeSetOffer / TradeConfirm / TradeCancel | C→S | see the trade task |
 | TradeStateChanged | S→C | the trade's state |
+| Notice | S→C | `{ text: string, tone: string? }`: a short message on that player's screen (a toast); `tone` is a Theme color name |
 | GetProfile / GetBestiary | RemoteFunction | none → snapshot |
 
 ## Threat model (STRIDE)

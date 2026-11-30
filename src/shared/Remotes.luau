@@ -33,6 +33,7 @@ local Remotes = {
 		TradeConfirm = "TradeConfirm", -- C2S see AS-020
 		TradeCancel = "TradeCancel", -- C2S see AS-020
 		TradeStateChanged = "TradeStateChanged", -- S2C the trade's state
+		Notice = "Notice", -- S2C { text: string, tone: string? } a short message on that player's screen (a toast)
 	},
 	-- RemoteFunctions: the client asks for a snapshot, the server answers (never trust what the client sends back).
 	functions = {
@@ -65,6 +66,7 @@ local Remotes = {
 		TradeConfirm = "C2S",
 		TradeCancel = "C2S",
 		TradeStateChanged = "S2C",
+		Notice = "S2C",
 	},
 }
 

@@ -5,7 +5,8 @@
 -- For other services, through `deps.EventService` (never required directly):
 --   isCrimsonTideActive() -> boolean      FishingService reads it into the roll's context: RNG applies the x2.5
 --   summonCrimsonTide()   -> endsAt?      starts a tide now or extends the running one (the Summon product, AS-018)
---   getState()            -> ServerEventState with the crimsonTide field
+--   isTotemActive()       -> boolean   FishingService reads it: the Global Totem (TotemService) adds luck and bite speed
+--   getState()            -> ServerEventState with the crimsonTide and totem fields
 -- Clients get EventStateChanged with { crimsonTide = { endsAt }? } on every change and when they join; `endsAt` is on
 -- the clock of Workspace:GetServerTimeNow(), which clients share. The Totem and the Merchant are other tasks.
 local Lighting = game:GetService("Lighting")
@@ -28,6 +29,7 @@ local MAX_SLEEP_SECONDS = 1
 local scheduler: Events.Scheduler?
 local atmosphere: any
 local stateChanged: RemoteEvent
+local totemService: any -- deps.TotemService, never required directly
 
 local function clock(): number
 	return Workspace:GetServerTimeNow()
@@ -52,18 +54,40 @@ local function getEvent(name: string): RemoteEvent
 	return event
 end
 
+-- Everything the clients should know: the Crimson Tide this service owns plus the Global Totem TotemService owns.
+-- EventStateChanged REPLACES what a client holds, so a message with only one of the two would erase the other.
+local function fullState(current: Events.Scheduler?): { [string]: any }
+	local state: { [string]: any } = {}
+	if current then
+		for key, value in current:state() do
+			state[key] = value
+		end
+	end
+	if totemService ~= nil and type(totemService.getState) == "function" then
+		for key, value in totemService.getState() do
+			state[key] = value
+		end
+	end
+	return state
+end
+
 -- Makes the world and the clients match the scheduler.
 local function publish(current: Events.Scheduler)
 	atmosphere:set(current:isActive())
-	stateChanged:FireAllClients(current:state())
+	stateChanged:FireAllClients(fullState(current))
 end
 
 function EventService.isCrimsonTideActive(): boolean
 	return scheduler ~= nil and scheduler:isActive()
 end
 
-function EventService.getState(): Events.State
-	return if scheduler then scheduler:state() else {}
+-- FishingService asks this before a roll: the Global Totem adds luck and bite speed while it runs (TotemService).
+function EventService.isTotemActive(): boolean
+	return totemService ~= nil and type(totemService.isActive) == "function" and totemService.isActive() == true
+end
+
+function EventService.getState(): { [string]: any }
+	return fullState(scheduler)
 end
 
 -- Starts a tide now, or extends the running one. Returns when it ends; nil before Init. The caller has already
@@ -78,7 +102,8 @@ function EventService.summonCrimsonTide(): number?
 	return endsAt
 end
 
-function EventService.Init(_deps: any)
+function EventService.Init(deps: any)
+	totemService = deps.TotemService -- optional: without it the state is the tide alone
 	scheduler = Events.new(clock)
 	atmosphere = Atmosphere.new(Lighting, {
 		theme = Theme,
@@ -93,7 +118,7 @@ function EventService.Start()
 	local current = scheduler :: Events.Scheduler
 	-- Someone who joins in the middle of a tide learns about it at once.
 	Players.PlayerAdded:Connect(function(player: Player)
-		stateChanged:FireClient(player, current:state())
+		stateChanged:FireClient(player, fullState(current))
 	end)
 	task.spawn(function()
 		while true do

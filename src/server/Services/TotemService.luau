@@ -211,6 +211,11 @@ local function request(player: Player)
 	end
 	local result = totem:buy(profile, player.Name)
 	if not result.ok then
+		-- Tell this player why nothing happened (a toast through Notice); the rate limit and the debounce bound how often.
+		local notice = Totem.refusalNotice(result.reason)
+		if notice then
+			getEvent("Notice"):FireClient(player, notice)
+		end
 		return
 	end
 	afterActivation(Totem.cleanName(player.Name) :: string)
@@ -239,6 +244,7 @@ function TotemService.Init(deps: any)
 	stateChanged = getEvent("EventStateChanged")
 	getEvent("ActivateTotem")
 	getEvent("GlobalAnnouncement")
+	getEvent("Notice")
 end
 
 function TotemService.Start()

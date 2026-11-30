@@ -81,6 +81,27 @@ function Totem.cleanName(name: any): string?
 	return string.sub(trimmed, 1, utf8.offset(trimmed, Totem.MAX_NAME_LENGTH + 1) - 1)
 end
 
+-- The short message (Spanish, shown as a toast through the Notice remote) for a refused coin activation, or nil for the
+-- reasons the player did nothing to cause and cannot act on (a bad profile, an unusable clock).
+function Totem.refusalNotice(reason: any): { text: string, tone: string }?
+	if reason == "not_enough_coins" then
+		return {
+			text = string.format("No te alcanzan las monedas para el Tótem de Sonar (cuesta $%d).", Totem.coinPrice()),
+			tone = "warning",
+		}
+	elseif reason == "buff_full" then
+		local minutes = (Totem.MAX_BUFF_SECONDS - EventsConfig.totem.durationSeconds) // 60
+		return {
+			text = string.format(
+				"El Tótem ya tiene una hora de energía: vuelve cuando queden %d minutos o menos.",
+				minutes
+			),
+			tone = "warning",
+		}
+	end
+	return nil
+end
+
 function Totem.new(clock: Clock): Machine
 	return setmetatable({ _clock = clock, _endsAt = nil, _by = nil }, Totem)
 end

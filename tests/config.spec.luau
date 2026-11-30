@@ -150,6 +150,7 @@ return {
 			"TradeCancel",
 			"TradeStateChanged",
 			"CastRefused",
+			"Notice",
 		}
 		for _, name in events do
 			assert(Remotes.events[name] == name, "missing RemoteEvent " .. name)

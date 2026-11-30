@@ -182,4 +182,30 @@ return {
 		-- The default, not coinPrice(): a price added to EventsConfig later overrides it without breaking this.
 		assert(Totem.DEFAULT_COIN_PRICE == 300, "the price a human asked for, got " .. Totem.DEFAULT_COIN_PRICE)
 	end,
+
+	the_price_comes_from_config_and_both_agree = function()
+		assert(EventsConfig.totem.coinPrice == 300, "EventsConfig holds the price a human chose")
+		assert(Totem.coinPrice() == EventsConfig.totem.coinPrice, "the rules read it from Config")
+	end,
+
+	a_refused_activation_tells_the_player_why = function()
+		local broke = Totem.refusalNotice("not_enough_coins")
+		assert(broke ~= nil and string.find(broke.text, "$300", 1, true) ~= nil, "the message names the price")
+		assert(broke ~= nil and broke.tone == "warning", "in the warning tone")
+		local full = Totem.refusalNotice("buff_full")
+		assert(
+			full ~= nil and string.find(full.text, "45 minutos", 1, true) ~= nil,
+			"the full message says when to come back"
+		)
+		assert(Totem.refusalNotice("corrupt_profile") == nil, "a corrupt profile is not the player's to fix")
+		assert(Totem.refusalNotice("unavailable") == nil and Totem.refusalNotice(5) == nil, "no message for the rest")
+		-- The messages are plain text a toast can show: no control characters, short.
+		for _, reason in { "not_enough_coins", "buff_full" } do
+			local notice = Totem.refusalNotice(reason)
+			assert(
+				notice ~= nil and #notice.text < 160 and string.find(notice.text, "%c") == nil,
+				reason .. " text is short plain text"
+			)
+		end
+	end,
 }
