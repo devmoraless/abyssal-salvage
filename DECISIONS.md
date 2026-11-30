@@ -35,3 +35,4 @@ Why: a reversible option after 15 min keeps work moving.
 - 1796061524 | AS-016 | StreakUpdated S2C remote; 2 LOW security findings left as declared debt (Profile.migrate reset, far-future lastUtcDay) | Why: both need files or tests outside this task
 - 1796062875 | AS-017 | GetBestiary already declared as a RemoteFunction: only a service was missing; launcher button at the left edge | Why: no service answered GetBestiary and nothing opened the screen
 - 1796063414 | AS-017 | BestiaryService added outside Paths (GetBestiary had no handler); 3 LOW findings left as debt | Why: a UI change would invalidate the critic verdict
+- 1796063839 | AS-022 | Spec has no criterion numbers: ids are section + bullet position (37). Items the code does not do yet are kept as GAP items; Roblox dashboard statements are marked unverified | Why: A reviewer can count coverage and the owner can tell a spec check from a known-risk check and from a missing feature

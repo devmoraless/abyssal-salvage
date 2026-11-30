@@ -1,7 +1,7 @@
 # STATE
 
 Phase: execution
-Updated: 1796063769
+Updated: 1796063839
 AVAILABLE: AS-019 AS-020 AS-024 AS-025 AS-027 AS-028 AS-032 
 CLAIMED: AS-022 
 BLOCKED: -
@@ -11,15 +11,15 @@ CANCELLED: -
 
 Claims (first 24; status --task ID shows detail):
 AS-017 | REVIEW | devmoraless-4 | until 1796149814
-AS-022 | CLAIMED | devmoraless-1 | until 1796077133
+AS-022 | CLAIMED | devmoraless-1 | until 1796078239
 
 Blockers: BLOCKED tasks; use status --task ID --summary.
 Current decisions (last 5):
-- 1796060856 | AS-021 | Lifetime firsts read from gameplay-only profile fields (totalCatches, inventory, records, bestiary, harpoonLevel), never coins/streak/purchases; later step 
 - 1796060905 | AS-018 | purchases[id]=false means pending, true means granted; receipts stay NotProcessedYet until DataService.save(player)->boolean exists; pass purchase event onl
 - 1796061524 | AS-016 | StreakUpdated S2C remote; 2 LOW security findings left as declared debt (Profile.migrate reset, far-future lastUtcDay) | Why: both need files or tests outsi
 - 1796062875 | AS-017 | GetBestiary already declared as a RemoteFunction: only a service was missing; launcher button at the left edge | Why: no service answered GetBestiary and no
 - 1796063414 | AS-017 | BestiaryService added outside Paths (GetBestiary had no handler); 3 LOW findings left as debt | Why: a UI change would invalidate the critic verdict
+- 1796063839 | AS-022 | Spec has no criterion numbers: ids are section + bullet position (37). Items the code does not do yet are kept as GAP items; Roblox dashboard statements are
 
 Global next step: available P0; else review PRs, tests, demo, rehearsal.
 Why: bounded snapshot to resume without rereading history.
