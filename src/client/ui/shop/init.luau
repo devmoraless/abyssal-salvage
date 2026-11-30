@@ -26,7 +26,8 @@ local TEXT = {
 	sellAll = "Vender todo",
 	close = "Cerrar",
 	level = "Arpón actual: nivel %d",
-	nextLevel = "Siguiente: nivel %d por $%d",
+	nextLevel = "Siguiente: nivel %d",
+	cost = "$%d",
 	upgrade = "Mejorar",
 	maxLevel = "Nivel máximo alcanzado.",
 	needCoins = "Te faltan $%d.",
@@ -145,13 +146,22 @@ local function build()
 		kit.Label({ text = string.format(TEXT.level, level), align = "Center", parent = panel })
 		if type(nextUpgrade) == "table" then
 			kit.Label({
-				text = string.format(TEXT.nextLevel, nextUpgrade.level, nextUpgrade.cost),
+				text = string.format(TEXT.nextLevel, nextUpgrade.level),
 				size = "title",
+				align = "Center",
+				fit = true,
+				name = "Next",
+				parent = panel,
+			})
+			-- The hero of this screen: what the next level costs.
+			kit.Label({
+				text = string.format(TEXT.cost, nextUpgrade.cost),
+				size = "display",
 				font = "number",
 				tone = "accent",
 				align = "Center",
 				fit = true, -- shrink to the panel instead of touching its edges
-				name = "Next",
+				name = "Cost",
 				parent = panel,
 			})
 			local coins = if type(snap.coins) == "number" then snap.coins else 0
