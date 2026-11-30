@@ -120,6 +120,7 @@ Every remote is declared in `src/shared/Remotes.luau`. The server creates them; 
 | ProfileUpdated | S→C | the profile fields the UI shows (`coins`, `harpoonLevel`; never the backpack) |
 | ShopUpdated | S→C | `{ coins, harpoonLevel, inventory: { { id, speciesId, kg, mutationId, price } }, total, nextUpgrade: { level, cost }? }`: the shop's own view, sent after a sale, an upgrade and when a shop opens |
 | ClaimDailyStreak | C→S | none |
+| StreakUpdated | S→C | `{ canClaim, nextDay, reward, rows: { { day, reward, state } } }`: the streak screen's view, sent when the player's data loads and after a claim |
 | BuyMerchantItem | C→S | `itemId: string` |
 | TradeRequest / TradeRespond / TradeSetOffer / TradeConfirm / TradeCancel | C→S | see the trade task |
 | TradeStateChanged | S→C | the trade's state |

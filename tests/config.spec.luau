@@ -143,6 +143,7 @@ return {
 			"ProfileUpdated",
 			"ShopUpdated",
 			"ClaimDailyStreak",
+			"StreakUpdated",
 			"BuyMerchantItem",
 			"TradeRequest",
 			"TradeRespond",
