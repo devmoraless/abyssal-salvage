@@ -7,6 +7,9 @@
 --     real data on the next save.
 --   * Saves go through ProfileStore (UpdateAsync + session lock) on auto-save, PlayerRemoving and BindToClose.
 --   * The profile table returned by get() is the live one: services change it in place; auto-save persists it.
+--   * The only profile data that leaves the server is Profile.uiFields (coins and harpoon level), sent by push() to
+--     that one player over ProfileUpdated. The profile table itself is never sent, and no remote reaches this file:
+--     nothing here listens to a client.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -17,6 +20,7 @@ local ProfileModule = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Pro
 local Profile = require(ProfileModule)
 local ProfileStore = require(ProfileModule:WaitForChild("ProfileStore"))
 local MemoryStore = require(ProfileModule:WaitForChild("MemoryStore"))
+local Net = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Net"))
 
 local DATASTORE_NAME = "PlayerData_v1"
 -- Studio playtests never touch the live data: another DataStore name, and another server id (below).
@@ -41,6 +45,8 @@ local pendingReleases = 0
 -- Loads in flight too: a load that ends after BindToClose started would hold the lock for 10 minutes if the server
 -- closed first. It releases its own lock when it ends (shuttingDown), and BindToClose waits for it.
 local pendingLoads = 0
+-- Server to client only (Remotes.luau). nil if Init could not create it: then push does nothing.
+local profileUpdated: RemoteEvent? = nil
 
 -- The live profile of a player, or nil while it loads (or when the load failed and they are being kicked).
 function DataService.get(player: Player): Profile.PlayerData?
@@ -53,6 +59,31 @@ function DataService.onLoaded(callback: (Player, Profile.PlayerData) -> ())
 	for player, profile in profiles do
 		task.spawn(callback, player, profile)
 	end
+end
+
+-- Sends the player's own UI fields (Profile.uiFields: { coins, harpoonLevel }, nothing else) to that player's client.
+-- Runs once when their profile loads; a service that changes coins or the harpoon level calls it right after, every
+-- time (it always sends: what it sends is two numbers, and a client must never be left with an old amount).
+-- Returns whether it was sent. It never yields and never throws: it does nothing for anything that is not a Player, a
+-- player who left, or one whose profile is not loaded (still loading, kicked, session lost, shutting down). The
+-- pcall is there because callers run it in the middle of their own work (a sale, the tips loop): telling the HUD
+-- must not be able to break that, nor the load that calls it below.
+function DataService.push(player: any): boolean
+	local remote = profileUpdated
+	if remote == nil or typeof(player) ~= "Instance" or not player:IsA("Player") or player.Parent == nil then
+		return false
+	end
+	local profile = profiles[player]
+	if profile == nil then
+		return false
+	end
+	local ok, reason = pcall(function()
+		remote:FireClient(player, Profile.uiFields(profile))
+	end)
+	if not ok then
+		warn(string.format("[DataService] could not send ProfileUpdated to %d (%s)", player.UserId, tostring(reason)))
+	end
+	return ok
 end
 
 local function chooseStore(): any
@@ -126,6 +157,8 @@ local function onPlayerAdded(player: Player)
 	for _, callback in loadedCallbacks do
 		task.spawn(callback, player, profile)
 	end
+	-- Last, after the profile is in place and the callbacks ran: the client learns its coins and harpoon level.
+	DataService.push(player)
 end
 
 local function onPlayerRemoving(player: Player)
@@ -179,6 +212,14 @@ function DataService.Init(_deps: any)
 		now = os.time,
 		wait = task.wait,
 	})
+	-- After the store, and never fatal: without this remote the HUD keeps its defaults, but without the store (if this
+	-- Init failed) nobody's data would load. Created here, at server start, because the clients wait for it by name.
+	local created, result = pcall(Net.getEvent, ReplicatedStorage, Instance.new, "ProfileUpdated")
+	if created then
+		profileUpdated = result
+	else
+		warn("[DataService] ProfileUpdated was not created, the HUD will not update: " .. tostring(result))
+	end
 end
 
 function DataService.Start()

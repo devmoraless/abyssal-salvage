@@ -1,4 +1,5 @@
 --!strict
+local EquipmentConfig = require("../src/shared/Config/EquipmentConfig")
 local Profile = require("../src/shared/Profile")
 
 local function fish(id: string, speciesId: string, kg: number, mutationId: string): any
@@ -11,6 +12,47 @@ local function count(t: { [any]: any }): number
 		n += 1
 	end
 	return n
+end
+
+-- A deep copy and a deep comparison, to prove a function left the profile exactly as it was.
+local function deepCopy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for k, v in value do
+		copy[k] = deepCopy(v)
+	end
+	return copy
+end
+
+local function deepEqual(a: any, b: any): boolean
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b or (a ~= a and b ~= b) -- NaN is equal to NaN here
+	end
+	for k, v in a do
+		if not deepEqual(v, b[k]) then
+			return false
+		end
+	end
+	for k in b do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- uiFields must answer exactly { coins = number, harpoonLevel = number }: a plain table with those two keys.
+local function assertUiFields(fields: any, coins: number, harpoonLevel: number, what: string)
+	assert(type(fields) == "table", what .. ": a table")
+	assert(getmetatable(fields) == nil, what .. ": a plain table, no metatable")
+	assert(count(fields) == 2, what .. ": exactly two keys, got " .. count(fields))
+	assert(fields.coins == coins, `{what}: coins {tostring(fields.coins)}, expected {coins}`)
+	assert(
+		fields.harpoonLevel == harpoonLevel,
+		`{what}: harpoonLevel {tostring(fields.harpoonLevel)}, expected {harpoonLevel}`
+	)
 end
 
 return {
@@ -174,5 +216,183 @@ return {
 		assert(Profile.migrate(broken({ mutationId = "" })) == nil, "empty mutation")
 		assert(Profile.migrate(broken({ caughtAt = "yesterday" })) == nil, "caughtAt that is not a number")
 		assert(Profile.migrate(broken({ id = "REMOVE" })) == nil, "missing id")
+	end,
+
+	ui_fields_are_only_coins_and_harpoon_level = function()
+		local p = Profile.default()
+		p.coins = 1250
+		p.harpoonLevel = 3
+		local fields = Profile.uiFields(p)
+		assertUiFields(fields, 1250, 3, "a normal profile")
+		assertUiFields(Profile.uiFields(Profile.default()), 0, 1, "a new player")
+		for level = 1, #EquipmentConfig.harpoons do
+			p.harpoonLevel = level
+			assertUiFields(Profile.uiFields(p), 1250, level, "harpoon level " .. level)
+		end
+
+		-- Every call answers a new table that is never the profile: changing the answer changes nothing else.
+		p.harpoonLevel = 3
+		local again = Profile.uiFields(p)
+		assert(fields ~= (p :: any) and again ~= (p :: any) and again ~= fields, "a new table on every call")
+		fields.coins = 999999
+		fields.harpoonLevel = 5
+		assert(p.coins == 1250 and p.harpoonLevel == 3, "changing the answer does not change the profile")
+		assertUiFields(Profile.uiFields(p), 1250, 3, "nor the next answer")
+
+		-- The profile is the live table services change in place: the next call sees the new values.
+		p.coins += 5
+		p.harpoonLevel = 4
+		assertUiFields(Profile.uiFields(p), 1255, 4, "after a change in place")
+	end,
+
+	ui_fields_never_expose_the_inventory_or_the_purchases = function()
+		local p: any = Profile.default()
+		p.coins = 77
+		p.harpoonLevel = 2
+		assert(Profile.addCatch(p, fish("secret-fish", "LanternFish", 10, "Normal")).ok, "a fish in the inventory")
+		p.carried = "secret-fish"
+		p.purchases["receipt-123"] = true
+		p.streak = { day = 3, lastUtcDay = 20000 }
+		-- A field a later version adds must not leave the server unless uiFields names it.
+		p.futureSecret = "added by a later version"
+		p.futureTable = { token = "x" }
+		local before = deepCopy(p)
+
+		local fields: any = Profile.uiFields(p)
+		assertUiFields(fields, 77, 2, "a full profile")
+		for key, value in fields do
+			assert(key == "coins" or key == "harpoonLevel", "unexpected key " .. tostring(key))
+			assert(type(value) == "number", key .. " is a plain number, never a table of the profile")
+		end
+		for key in p do
+			if key ~= "coins" and key ~= "harpoonLevel" then
+				assert(fields[key] == nil, key .. " must never be in what the client gets")
+			end
+		end
+		for _, key in { "version", "inventory", "carried", "records", "bestiary", "streak", "purchases", "stats" } do
+			assert(p[key] ~= nil, key .. " is set in this profile, so the check below means something")
+			assert(fields[key] == nil, key .. " must never be in what the client gets")
+		end
+		assert(deepEqual(before, p), "the profile is left exactly as it was")
+
+		-- Even when coins or harpoonLevel hold a table (a corrupt profile), no table of the profile gets out.
+		local corrupt: any = Profile.default()
+		corrupt.coins = corrupt.inventory
+		corrupt.harpoonLevel = corrupt.purchases
+		assertUiFields(Profile.uiFields(corrupt), 0, 1, "tables where the numbers should be")
+	end,
+
+	ui_fields_survive_a_profile_with_bad_values = function()
+		local maxLevel = #EquipmentConfig.harpoons
+		local defaults = Profile.default()
+		local nan = 0 / 0
+
+		-- No profile at all, or something that is not a table: the same defaults a new profile has, never an error.
+		assertUiFields(Profile.uiFields(nil), defaults.coins, defaults.harpoonLevel, "nil")
+		for _, notAProfile: any in { 5, "profile", true, false, print } do
+			local ok, fields = pcall(Profile.uiFields, notAProfile)
+			assert(ok, "must not throw on a " .. type(notAProfile))
+			assertUiFields(fields, defaults.coins, defaults.harpoonLevel, "a " .. type(notAProfile))
+		end
+		assertUiFields(Profile.uiFields({}), defaults.coins, defaults.harpoonLevel, "an empty table")
+
+		-- coins: a finite amount of zero or more, shown whole (rounded down, never up); anything else is the default.
+		local badCoins: { { any } } = {
+			{ "missing", nil, defaults.coins },
+			{ "a string", "1000", defaults.coins },
+			{ "a boolean", true, defaults.coins },
+			{ "a table", { 1000 }, defaults.coins },
+			{ "NaN", nan, defaults.coins },
+			{ "infinite", math.huge, defaults.coins },
+			{ "minus infinite", -math.huge, defaults.coins },
+			{ "negative", -1, defaults.coins },
+			{ "a negative fraction", -0.5, defaults.coins },
+			{ "a fraction", 12.9, 12 },
+			{ "a fraction under one", 0.5, 0 },
+			{ "zero", 0, 0 },
+			{ "a big amount", 2 ^ 53, 2 ^ 53 },
+		}
+		for _, case in badCoins do
+			local p: any = Profile.default()
+			p.coins = case[2]
+			p.harpoonLevel = 3
+			local before = deepCopy(p)
+			local ok, fields = pcall(Profile.uiFields, p)
+			assert(ok, "coins " .. case[1] .. ": must not throw")
+			assertUiFields(fields, case[3], 3, "coins " .. case[1])
+			assert(deepEqual(before, p), "coins " .. case[1] .. ": the profile is not repaired or changed")
+		end
+		local minusZero: any = Profile.default()
+		minusZero.coins = -0
+		assert(tostring(Profile.uiFields(minusZero).coins) == "0", "minus zero is sent as 0")
+
+		-- harpoonLevel: a whole level that exists in EquipmentConfig; anything else is the default (the first harpoon).
+		local badLevels: { { any } } = {
+			{ "missing", nil },
+			{ "a string", "3" },
+			{ "a boolean", true },
+			{ "a table", { 3 } },
+			{ "NaN", nan },
+			{ "infinite", math.huge },
+			{ "minus infinite", -math.huge },
+			{ "zero", 0 },
+			{ "negative", -2 },
+			{ "a fraction", 2.5 },
+			{ "one past the last harpoon", maxLevel + 1 },
+			{ "far out of range", 1e9 },
+		}
+		for _, case in badLevels do
+			local p: any = Profile.default()
+			p.coins = 40
+			p.harpoonLevel = case[2]
+			local before = deepCopy(p)
+			local ok, fields = pcall(Profile.uiFields, p)
+			assert(ok, "harpoonLevel " .. case[1] .. ": must not throw")
+			assertUiFields(fields, 40, defaults.harpoonLevel, "harpoonLevel " .. case[1])
+			assert(deepEqual(before, p), "harpoonLevel " .. case[1] .. ": the profile is not repaired or changed")
+		end
+
+		-- Both bad at once, and a table that answers through a metatable (never the shape of a stored profile).
+		assertUiFields(
+			Profile.uiFields({ coins = nan, harpoonLevel = "5" }),
+			defaults.coins,
+			defaults.harpoonLevel,
+			"both bad"
+		)
+		local trap = setmetatable({}, {
+			__index = function()
+				error("uiFields must not run code of the profile")
+			end,
+		})
+		local ok, fields = pcall(Profile.uiFields, trap)
+		assert(ok, "a metatable must not make it throw")
+		assertUiFields(fields, defaults.coins, defaults.harpoonLevel, "a table with a metatable")
+	end,
+
+	-- uiFields and migrate must agree on which stored values are good: what a loaded profile holds is what the HUD shows.
+	ui_fields_show_what_migrate_accepts_and_default_what_it_refuses = function()
+		local maxLevel = #EquipmentConfig.harpoons
+		local defaults = Profile.default()
+		for _, level: any in { -1, 0, 0.5, 1, 1.5, 2, maxLevel - 1, maxLevel, maxLevel + 0.5, maxLevel + 1, 0 / 0, "2" } do
+			local loaded = Profile.migrate({ version = 1, harpoonLevel = level })
+			local shown = Profile.uiFields({ version = 1, harpoonLevel = level }).harpoonLevel
+			if loaded then
+				assert(shown == loaded.harpoonLevel, "a level migrate accepts is shown as it is: " .. tostring(level))
+			else
+				assert(shown == defaults.harpoonLevel, "a level migrate refuses is the default: " .. tostring(level))
+			end
+		end
+		for _, coins: any in { -5, 0, 1, 250, 1e12, math.huge, 0 / 0, "9" } do
+			local loaded = Profile.migrate({ version = 1, coins = coins })
+			local shown = Profile.uiFields({ version = 1, coins = coins }).coins
+			if loaded then
+				assert(shown == loaded.coins, "whole coins migrate accepts are shown as they are: " .. tostring(coins))
+			else
+				assert(shown == defaults.coins, "coins migrate refuses are the default: " .. tostring(coins))
+			end
+		end
+		local fresh = Profile.migrate(nil)
+		assert(fresh ~= nil, "a new player")
+		assertUiFields(Profile.uiFields(fresh), defaults.coins, defaults.harpoonLevel, "a new player")
 	end,
 }
