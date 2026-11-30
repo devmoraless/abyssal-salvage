@@ -129,6 +129,49 @@ local function dropSession(player: Player, userId: number)
 	player:Kick(LOST_SESSION_MESSAGE)
 end
 
+-- Writes the player's live profile now and tells whether it is on disk. true ONLY when a write that began after this
+-- call was applied while this server held the session lock, and the profile is still this player's live one when the
+-- answer is given: so everything the caller did to the profile before calling is saved. false for anything else:
+-- not a Player, a player who left, no loaded profile, the server closing, the lock lost, the DataStore failing after
+-- its retries, a wait longer than the limit ("busy"), or any error. false means "not confirmed". It yields (the
+-- DataStore request, and up to a few seconds when saves come close together). It never throws.
+-- It is the auto-save's own write, asked for early: ProfileStore.forceSave calls ProfileStore.save and holds the
+-- rules (one forced write per profile at a time, the interval between them), tested in tests/datastore.spec.luau.
+-- A lost lock found here gets the auto-save's reaction, under the same condition: dropSession, once.
+-- MonetizationService waits for this inside ProcessReceipt and grants a product only on true.
+function DataService.save(player: any): boolean
+	local called, saved = pcall(function(): boolean
+		if (store :: any) == nil or shuttingDown then
+			return false
+		end
+		if typeof(player) ~= "Instance" or not player:IsA("Player") or player.Parent == nil then
+			return false
+		end
+		local profile = profiles[player]
+		if profile == nil then
+			return false
+		end
+		local who: Player = player
+		local userId = who.UserId
+		local ok, reason = store:forceSave(userId, profile, function(): boolean
+			return not shuttingDown and who.Parent ~= nil and profiles[who] == profile
+		end)
+		if ok == true then
+			return true
+		end
+		if reason == "lock_lost" and profiles[who] == profile then
+			dropSession(who, userId)
+		else
+			warn(string.format("[DataService] forced save for %d failed (%s)", userId, tostring(reason)))
+		end
+		return false
+	end)
+	if not called then
+		warn("[DataService] forced save threw: " .. tostring(saved))
+	end
+	return called and saved == true
+end
+
 local function onPlayerAdded(player: Player)
 	pendingLoads += 1
 	local profile, reason =
