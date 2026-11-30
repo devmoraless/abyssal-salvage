@@ -16,6 +16,9 @@
 --                   with the first catch (a catch implies a cast)
 --   first_catch     seen in the live profile (stats.totalCatches), read every OBSERVE_SECONDS, or step()
 --   first_sale      seen in the live profile (more catches than fish kept), same timer, or step()
+-- and both once more when the player leaves, from the profile this service was handed when it loaded: DataService
+-- forgets its own reference in its PlayerRemoving handler before it yields, and which handler runs first is the
+-- engine's business, so DataService.get cannot be relied on at that point.
 -- Each goes to engine:LogOnboardingFunnelStepEvent(player, stepNumber, stepName) with no custom fields: the Player
 -- is the engine's own identifier, and nothing from the profile is sent.
 --
@@ -41,8 +44,10 @@ local roster: any
 local reporter: any
 local ready = false -- true once Init built the pure parts
 local warnedEngine = false
--- Players whose profile loaded and who are still here: the ones the timer reads.
-local loaded: { [Player]: boolean } = {}
+local warnedObserve = false
+-- Players whose profile loaded and who are still here (the ones the timer reads), each with that profile: the live
+-- table DataService changes in place. Kept only for the last look on leave, and dropped there.
+local loaded: { [Player]: any } = {}
 -- Players who left. Weak keys: an entry lives only as long as something else still holds the Player.
 local gone: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -68,7 +73,7 @@ local function onLoaded(player: Player, profile: any)
 	if not ready or player.Parent == nil or gone[player] then
 		return
 	end
-	loaded[player] = true
+	loaded[player] = profile
 	funnel:load(player, profile)
 end
 
@@ -76,27 +81,45 @@ local function onAdded(player: Player)
 	roster:join(player.UserId, player.Name, player.DisplayName)
 end
 
--- Safe to run twice, and for a player whose profile never loaded.
+-- Safe to run twice, and for a player whose profile never loaded (then there is no profile and nothing is logged).
+-- The last look: a first catch or a first sale since the last tick is logged now, from the profile kept at load
+-- (nil the second time). The funnel logs each step once, so a step FishingService already reported is not repeated.
+-- Protected: whatever happens in it, the player is still forgotten and still leaves the roster.
 local function onRemoving(player: Player)
+	local profile = loaded[player]
 	gone[player] = true
 	loaded[player] = nil
-	funnel:leave(player)
+	local ok = pcall(function()
+		funnel:leave(player, profile)
+	end)
+	if not ok then
+		pcall(function()
+			funnel:leave(player)
+		end)
+	end
 	roster:leave(player.UserId) -- kept a while longer by the roster, so errors about a leaver are still scrubbed
 end
 
--- One tick: what each live profile now proves. The profile is asked from DataService every time (never kept): it
--- answers nil once the session is lost or the player is leaving.
+-- One tick: what each live profile now proves. The profile is asked from DataService every time: it answers nil
+-- once the session is lost or the player is leaving. Each player is read in a pcall of their own, so one bad profile
+-- cannot stop the others; the warning is said once and has no detail (an error message may name the player).
 local function observeAll()
 	if dataService == nil or dataService.get == nil then
 		return
 	end
 	for player in loaded do
-		if player.Parent == nil then
-			continue
-		end
-		local profile = dataService.get(player)
-		if profile ~= nil then
-			funnel:observe(player, profile)
+		local ok = pcall(function()
+			if player.Parent == nil then
+				return
+			end
+			local profile = dataService.get(player)
+			if profile ~= nil then
+				funnel:observe(player, profile)
+			end
+		end)
+		if not ok and not warnedObserve then
+			warnedObserve = true
+			warn("[AnalyticsService] reading a profile for the funnel failed: that player's steps may be missed")
 		end
 	end
 end
@@ -139,6 +162,10 @@ function AnalyticsService.Init(deps: any)
 		identities = function()
 			return roster:identities()
 		end,
+		-- Lets the reporter count a repeated error without scrubbing it again while the same people are known.
+		version = function()
+			return roster:version()
+		end,
 	})
 	ready = true
 end
@@ -159,7 +186,11 @@ function AnalyticsService.Start()
 	task.spawn(function()
 		while true do
 			task.wait(OBSERVE_SECONDS)
-			observeAll()
+			-- Protected: an error in one tick must not end the loop for the life of the server.
+			if not pcall(observeAll) and not warnedObserve then
+				warnedObserve = true
+				warn("[AnalyticsService] the funnel tick failed: it goes on with the next one")
+			end
 		end
 	end)
 end
