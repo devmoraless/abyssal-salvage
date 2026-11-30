@@ -6,7 +6,7 @@
 - Why: plan.md lacks kind; human asked to add it
 - Failing: none
 - Commands: lune run tests meshloader; bash .uak/bin/smoke
-- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/21; run .uak/bin/smoke
+- Next: Integrated in main: cd74a61fb6196b690977311964b5cc35fa828a0b (recorded by devmoraless-3)
 
 ## History
 - 1795905335 | CLAIMED | devmoraless-2 | claim; next: write `docs/art/STYLE.md`, then generate the LanternFish through the Studio MCP and record its IDs | Harness: unknown | Model: unknown
@@ -19,3 +19,4 @@
 - 1796049698 | REVIEW | david-r | review; reject; SHA 774b019dc548eb7246eee1f4196c6ee659620df1; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
 - 1796052778 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/21; evidence: lune run tests meshloader exit 0 (17 passed); full gate green · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
 - 1796055524 | REVIEW | david-r | review; approve; SHA 0e4b01e73dacc6bf47f64c01409f0ae7bc5a6b39; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1796056956 | INTEGRATED | devmoraless-3 | integrate; recorded by devmoraless-3; PR https://github.com/devmoraless/abyssal-salvage/pull/21; merged cd74a61fb6196b690977311964b5cc35fa828a0b; proof ancestry | Harness: claude-code | Model: claude-sonnet-5-5
