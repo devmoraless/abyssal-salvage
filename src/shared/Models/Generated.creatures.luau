@@ -6,8 +6,8 @@
 -- Every `maxTriangles` is the budget asked from generate_mesh (STYLE.md: 3000 Common/Uncommon, 5000 Rare/Epic, 8000
 -- Mythic/Singularity); the count the generator really produced was measured and is in each .md file, always under it.
 -- `baseScale` brings the raw mesh (1 to 2.5 studs) to the in-game size of STYLE.md: the longest side is 5 studs for the
--- NeonRay (try 3), 4 for the SunkenRelic, 4.5 for the AstralJelly, 7 for the SpectralSquid, 6 for the ReactorCore, 9 for the
--- CrystalLeviathan, 8 for the ChronosAnomaly and 14 for the VoidDragon, the showpiece.
+-- NeonRay (try 3), 4 for the SunkenRelic (try 4), 4.5 for the AstralJelly, 7 for the SpectralSquid, 6 for the ReactorCore, 9
+-- for the CrystalLeviathan (try 4), 8 for the ChronosAnomaly and 14 for the VoidDragon, the showpiece.
 -- `holdOffset` is half the final height (the top of the model): a first guess until the carry pose is checked in play.
 local MeshLoader = require("./MeshLoader")
 
@@ -25,12 +25,12 @@ local manifest: { [string]: MeshLoader.Entry } = {
 	},
 	SunkenRelic = {
 		kind = "creature",
-		meshId = "rbxassetid://101734331416479",
-		textureId = "rbxassetid://135159983286965",
-		prompt = "a heavy old diving helmet made of black rusted iron with a thick round brass-black collar and a round visor with a big crack across the glass, an extremely dark near-black charcoal body, dark moody muted deep-sea game art, absolutely no pastel, no lilac, no pink, no coral and no light blue. Only the crack across the visor and the thick rivets are bright glowing cyan (#00E5C8), everything else is dark and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, facing forward, centered, no text, no humans, no background.",
+		meshId = "rbxassetid://103123122488897",
+		textureId = "rbxassetid://122959016319844",
+		prompt = "a heavy old deep-sea diving helmet made entirely of pitch-black matte iron with a thick black collar, a round porthole visor of dark glass with a big crack across it that glows bright cyan from inside, and thick black rivets, night-time black silhouette, dark moody muted deep-sea game art, absolutely no cream, no bone, no brass, no copper, no orange, no tan, no grey, no pastel and no pale blue glass. Only the glowing crack of the visor and a few rivets are bright glowing cyan (#00E5C8), everything else is black and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, facing forward, centered, no text, no humans, no background.",
 		maxTriangles = 5000,
 		baseScale = 2.222,
-		holdOffset = { 0, 1.9, 0 },
+		holdOffset = { 0, 1.8, 0 },
 		generatedAt = "2026-11-30",
 		status = "approved",
 	},
@@ -41,7 +41,7 @@ local manifest: { [string]: MeshLoader.Entry } = {
 		prompt = "a deep-sea jellyfish with a wide domed bell and eight short thick tentacles, an extremely dark near-black charcoal navy body with dark brown details only, absolutely no pink, no coral, no orange and no pale blue. Only a bold star pattern on the bell and the tips of the tentacles are bright glowing cyan (#00E5C8), everything else is dark and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, facing forward, centered, no text, no humans, no background.",
 		maxTriangles = 3000,
 		baseScale = 2.25,
-		holdOffset = { 0, 2.3, 0 },
+		holdOffset = { 0, 2.25, 0 },
 		generatedAt = "2026-11-30",
 		status = "approved",
 	},
@@ -69,11 +69,11 @@ local manifest: { [string]: MeshLoader.Entry } = {
 	},
 	CrystalLeviathan = {
 		kind = "creature",
-		meshId = "rbxassetid://75607184170780",
-		textureId = "rbxassetid://132137442401395",
-		prompt = "the head and thick neck of a menacing armored sea serpent rising upright, with a big crest of large thick glowing crystal spikes on its head and down its neck, an extremely dark near-black charcoal body and a dark charcoal belly, dark moody muted deep-sea game art, absolutely no white, no pastel, no lilac, no pink, no coral and no light blue skin. Only the crystal spikes and the two eyes are bright glowing cyan (#00E5C8), with a few violet (#9B5DE5) spikes, everything else is dark and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, facing forward, centered, no text, no humans, no background.",
+		meshId = "rbxassetid://107889965170037",
+		textureId = "rbxassetid://109428653487074",
+		prompt = "the head and thick neck of a menacing armored deep-sea serpent rising upright, with a tall crown of at least five big thick glowing crystal shards of different heights standing up from its head and neck like a mohawk, plus a cluster of smaller crystals on each shoulder, an extremely dark near-black charcoal body and belly, dark moody muted deep-sea game art, absolutely no white, no pastel, no lilac, no pink, no coral and no light blue skin. Only the many crystal shards and the two eyes are bright glowing cyan (#00E5C8), with two violet (#9B5DE5) shards, everything else is black and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, facing forward, centered, no text, no humans, no background.",
 		maxTriangles = 5000,
-		baseScale = 4.538,
+		baseScale = 4.455,
 		holdOffset = { 0, 4.5, 0 },
 		generatedAt = "2026-11-30",
 		status = "approved",
