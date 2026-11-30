@@ -4,11 +4,15 @@
 -- Like the real thing, it copies values in and out (no aliasing) and can fail on demand:
 --   store.failures = 2  -- the next 2 UpdateAsync calls throw
 --   store.calls         -- how many UpdateAsync calls were made
+--   store.onCall = fn   -- optional: fn(key) runs when a call arrives, after it is counted and before anything is read.
+--                          A test yields in it to hold a request "in flight", or changes the record under it.
 local MemoryStore = {}
 MemoryStore.__index = MemoryStore
 
-export type Store =
-	typeof(setmetatable({} :: { data: { [string]: any }, calls: number, failures: number }, MemoryStore))
+export type Store = typeof(setmetatable(
+	{} :: { data: { [string]: any }, calls: number, failures: number, onCall: ((key: string) -> ())? },
+	MemoryStore
+))
 
 local function copy(value: any): any
 	if type(value) ~= "table" then
@@ -22,12 +26,16 @@ local function copy(value: any): any
 end
 
 function MemoryStore.new(): Store
-	return setmetatable({ data = {}, calls = 0, failures = 0 }, MemoryStore)
+	return setmetatable({ data = {}, calls = 0, failures = 0, onCall = nil :: ((key: string) -> ())? }, MemoryStore)
 end
 
 -- Same contract as DataStore:UpdateAsync: transform(old) returns the new value, or nil to cancel the write.
 function MemoryStore.UpdateAsync(self: Store, key: string, transform: (old: any) -> any): any
 	self.calls += 1
+	local onCall = self.onCall
+	if onCall ~= nil then
+		onCall(key)
+	end
 	if self.failures > 0 then
 		self.failures -= 1
 		error("DataStore request failed (simulated)")
