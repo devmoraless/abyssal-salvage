@@ -36,7 +36,9 @@ local TEXT = {
 }
 
 local PANEL_WIDTH = 300
-local LIST_HEIGHT = 200
+local PANEL_TOP = 0.2 -- of the screen height
+local CHROME_HEIGHT = 230 -- design px of the panel that is not the list: title, total, one row of buttons, padding
+local ROW_STEP = Theme.touchTarget + Theme.spacing.xs
 local MAX_ROWS = 60 -- the backpack is capped well under this; a hostile payload cannot build an endless list
 
 local ShopScreen = {}
@@ -58,11 +60,63 @@ local function speciesName(speciesId: any): string
 	return if species then species.name else "?"
 end
 
+-- How tall the sell list is, in design px: as many rows as fit between the panel's top and the bottom third of the screen
+-- (the thumbstick and jump button, Theme.hud.keepClearBottom), never fewer than two and never more than six; the list
+-- scrolls for the rest. On a phone that is two rows, on a PC six.
+local function listHeight(): number
+	local viewportHeight = workspace.CurrentCamera.ViewportSize.Y
+	local scale = Kit.scaleFor(viewportHeight, Theme)
+	local clearTop = viewportHeight * (1 - Theme.hud.keepClearBottom) / scale -- design px
+	local panelTop = viewportHeight * PANEL_TOP / scale
+	local rows = math.clamp(math.floor((clearTop - panelTop - CHROME_HEIGHT) / ROW_STEP), 2, 6)
+	return rows * ROW_STEP
+end
+
+-- The bottom row: the screen's one primary action (when it has one) next to Close, side by side so the panel stays short
+-- enough to clear the thumbstick and jump button on a phone.
+local function addActions(kit: any, panel: any, primary: any)
+	local row = Instance.new("Frame")
+	row.Name = "Actions"
+	row.BackgroundTransparency = 1
+	row.Size = UDim2.new(1, 0, 0, Theme.touchTarget)
+	row.Parent = panel
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.Padding = UDim.new(0, Theme.spacing.sm)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = row
+	local innerWidth = PANEL_WIDTH - Theme.spacing.md * 2
+	local width = if primary then (innerWidth - Theme.spacing.sm) / 2 else innerWidth
+	if primary then
+		local button = kit.Button({
+			text = primary.text,
+			kind = primary.kind,
+			width = width,
+			onClick = primary.onClick,
+			name = primary.name,
+			parent = row,
+		})
+		button.LayoutOrder = 1
+	end
+	local close = kit.Button({
+		text = TEXT.close,
+		kind = "secondary",
+		width = width,
+		onClick = function()
+			ShopScreen.Close()
+		end,
+		name = "Close",
+		parent = row,
+	})
+	close.LayoutOrder = 2
+end
+
 local function build()
 	if state == nil then
 		return
 	end
 	local kit, panel = state.kit, state.panel
+	local primary: any = nil
 	for _, child in panel:GetChildren() do
 		if child:IsA("GuiObject") and child.Name ~= "Title" then
 			child:Destroy()
@@ -87,7 +141,7 @@ local function build()
 		else
 			local list = Instance.new("ScrollingFrame")
 			list.Name = "List"
-			list.Size = UDim2.new(1, 0, 0, LIST_HEIGHT)
+			list.Size = UDim2.new(1, 0, 0, listHeight())
 			list.BackgroundTransparency = 1
 			list.BorderSizePixel = 0
 			list.ScrollBarThickness = 4
@@ -129,16 +183,14 @@ local function build()
 					button.Position = UDim2.fromScale(1, 0)
 				end
 			end
-			kit.Button({
+			primary = {
 				text = TEXT.sellAll,
 				kind = "primary",
-				width = PANEL_WIDTH - Theme.spacing.md * 2,
 				onClick = function()
 					fire("SellAll")
 				end,
 				name = "SellAll",
-				parent = panel,
-			})
+			}
 		end
 	else
 		local level = if type(snap.harpoonLevel) == "number" then snap.harpoonLevel else 1
@@ -173,30 +225,19 @@ local function build()
 					parent = panel,
 				})
 			end
-			kit.Button({
+			primary = {
 				text = TEXT.upgrade,
 				kind = if coins >= nextUpgrade.cost then "primary" else "secondary", -- looks unavailable until it can be bought
-				width = PANEL_WIDTH - Theme.spacing.md * 2,
 				onClick = function()
 					fire("UpgradeHarpoon")
 				end,
 				name = "Upgrade",
-				parent = panel,
-			})
+			}
 		else
 			kit.Label({ text = TEXT.maxLevel, tone = "textMuted", align = "Center", parent = panel })
 		end
 	end
-	kit.Button({
-		text = TEXT.close,
-		kind = "secondary",
-		width = PANEL_WIDTH - Theme.spacing.md * 2,
-		onClick = function()
-			ShopScreen.Close()
-		end,
-		name = "Close",
-		parent = panel,
-	})
+	addActions(kit, panel, primary)
 end
 
 function ShopScreen.Close()
@@ -223,7 +264,7 @@ function ShopScreen.Open(which: any)
 	local panel = kit.Panel({
 		title = if mode == "sell" then TEXT.sellTitle else TEXT.upgradeTitle,
 		size = UDim2.fromOffset(PANEL_WIDTH, 0),
-		position = UDim2.fromScale(0.5, 0.2),
+		position = UDim2.fromScale(0.5, PANEL_TOP),
 		name = "Panel",
 		parent = screen.Gui,
 	})
