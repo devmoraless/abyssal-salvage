@@ -50,7 +50,7 @@ local function tile(parent: any, kit: any, row: any, width: number)
 	local box = Instance.new("Frame")
 	box.Name = "Day" .. tostring(row.day)
 	box.LayoutOrder = row.day
-	box.Size = UDim2.fromOffset(width, 52)
+	box.Size = UDim2.fromOffset(width, 58)
 	box.BorderSizePixel = 0
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 6)
@@ -71,15 +71,15 @@ local function tile(parent: any, kit: any, row: any, width: number)
 	dayLabel.Size = UDim2.new(1, 0, 0, 22)
 	local rewardLabel = kit.Label({
 		text = tostring(row.reward),
-		size = "small",
+		size = "body", -- the amount is what the player reads: not the smallest text size
 		font = "number",
 		tone = rewardTone,
 		align = "Center",
 		fit = true,
 		parent = box,
 	})
-	rewardLabel.Position = UDim2.fromOffset(0, 24)
-	rewardLabel.Size = UDim2.new(1, 0, 0, 24)
+	rewardLabel.Position = UDim2.fromOffset(0, 22)
+	rewardLabel.Size = UDim2.new(1, 0, 0, 32)
 end
 
 local function build()
@@ -129,7 +129,7 @@ local function build()
 		local strip = Instance.new("Frame")
 		strip.Name = "Strip"
 		strip.BackgroundTransparency = 1
-		strip.Size = UDim2.new(1, 0, 0, 52)
+		strip.Size = UDim2.new(1, 0, 0, 58)
 		strip.Parent = panel
 		local layout = Instance.new("UIListLayout")
 		layout.FillDirection = Enum.FillDirection.Horizontal
