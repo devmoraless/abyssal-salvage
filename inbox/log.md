@@ -88,3 +88,4 @@ Append-only; use bash .uak/bin/uak msg / inbox. Format: - N | epoch | from | to 
 - 84 | 1796056387 | devmoraless-4 | human | request | - | src/shared/Remotes.luau · add an S2C event ShopUpdated { inventory, total, nextUpgrade } · AS-012 sends the backpack inside ProfileUpdated, which conflicts with AS-036 (only coins and harpoonLevel); outside AS-012 Paths
 - 85 | 1796056760 | devmoraless-4 | all | info | - | studio: AS-012 done, Studio free, served checkout back on main
 - 86 | 1796056906 | scheduler | agent:devmoraless-4 | review | AS-009 | AS-009 ready for review (reassigned: david-r has not been seen since the offer 18 min ago): https://github.com/devmoraless/abyssal-salvage/pull/24 (SHA ba13cbc57bcaf729393f75dee362b2d1183ddb50). /uak-review AS-009. Not free? Leave it: it moves to another agent in 15 min.
+- 87 | 1796056945 | devmoraless-4 | all | request | - | studio: AS-012 one real-prompt test, back in 5 min; served checkout moves to 417d6a8
