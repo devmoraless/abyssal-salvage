@@ -29,8 +29,11 @@ export type Deps = {
 	assetService: any, -- AssetService
 	manifest: { [string]: Entry },
 	warn: ((message: string) -> ())?,
+	clock: (() -> number)?, -- seconds, defaults to os.clock; only the failure retry window reads it
+	spawn: ((thread) -> ())?, -- how a caller that waited for a load is resumed; defaults to coroutine.resume
 }
 
+local FAILURE_RETRY_SECONDS = 60
 local ASSET_ID_PATTERN = "^rbxassetid://%d+$"
 local STATUSES = { candidate = true, approved = true, rejected = true }
 local KINDS = { creature = true, harpoon = true, prop = true }
@@ -39,6 +42,11 @@ local MeshLoader = {}
 
 local function isAssetId(value: any): boolean
 	return type(value) == "string" and string.match(value, ASSET_ID_PATTERN) ~= nil
+end
+
+-- A number that is neither NaN nor infinite (NaN is the only value not equal to itself).
+local function isFinite(value: any): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
 
 -- Is this entry well formed enough to load? Returns false plus the first reason.
@@ -58,16 +66,11 @@ function MeshLoader.validate(id: string, entry: any): (boolean, string?)
 	if not STATUSES[entry.status] then
 		return false, id .. ": status must be candidate, approved or rejected"
 	end
-	if type(entry.baseScale) ~= "number" or entry.baseScale <= 0 then
-		return false, id .. ": baseScale must be a positive number"
+	if not isFinite(entry.baseScale) or entry.baseScale <= 0 then
+		return false, id .. ": baseScale must be a positive finite number"
 	end
 	local offset = entry.holdOffset
-	if
-		type(offset) ~= "table"
-		or type(offset[1]) ~= "number"
-		or type(offset[2]) ~= "number"
-		or type(offset[3]) ~= "number"
-	then
+	if type(offset) ~= "table" or not isFinite(offset[1]) or not isFinite(offset[2]) or not isFinite(offset[3]) then
 		return false, id .. ": holdOffset must be {x, y, z}"
 	end
 	return true, nil
@@ -109,7 +112,12 @@ end
 function MeshLoader.new(deps: Deps)
 	local env = deps.env
 	local report = deps.warn or warn
-	-- One MeshPart per id (the expensive CreateMeshPartAsync runs once); callers get clones. false = the load failed.
+	local clock = deps.clock or os.clock
+	-- Studio has `task`, Lune does not: the default resumes a waiting caller with the coroutine library.
+	local resume: (thread) -> () = deps.spawn or function(thread: thread)
+		coroutine.resume(thread)
+	end
+	-- One MeshPart per id (the expensive CreateMeshPartAsync runs once); callers get clones.
 	local templates: { [string]: any } = {}
 
 	local function make(className: string, name: string, parent: any?): any
@@ -119,23 +127,47 @@ function MeshLoader.new(deps: Deps)
 		return inst
 	end
 
+	-- Callers that arrive while an id is loading wait for that one load instead of starting their own.
+	local waiting: { [string]: { thread } } = {}
+	local failedAt: { [string]: number } = {}
+
 	local function template(id: string, entry: Entry): any?
 		local cached = templates[id]
-		if cached ~= nil then
-			return cached or nil
+		if cached then
+			return cached
 		end
+		-- A failed id (moderation hold, outage) is not retried on every call, but it is retried after a while.
+		local failed = failedAt[id]
+		if failed ~= nil and clock() - failed < FAILURE_RETRY_SECONDS then
+			return nil
+		end
+		local queue = waiting[id]
+		if queue ~= nil then
+			table.insert(queue, coroutine.running())
+			coroutine.yield()
+			return templates[id] or nil
+		end
+		waiting[id] = {}
 		local ok, built = pcall(function()
 			return deps.assetService:CreateMeshPartAsync(entry.meshId)
 		end)
-		if not ok or built == nil then
-			templates[id] = false
+		local result: any? = nil
+		if ok and built ~= nil then
+			built.TextureID = entry.textureId
+			built.Size = built.Size * entry.baseScale
+			templates[id] = built
+			failedAt[id] = nil
+			result = built
+		else
+			failedAt[id] = clock()
 			report(string.format("MeshLoader: %s (%s) did not load: %s", id, entry.meshId, tostring(built)))
-			return nil
 		end
-		built.TextureID = entry.textureId
-		built.Size = built.Size * entry.baseScale
-		templates[id] = built
-		return built
+		local queued = waiting[id]
+		waiting[id] = nil
+		for _, thread in queued do
+			resume(thread)
+		end
+		return result
 	end
 
 	local function attach(part: any, name: string, entry: Entry)
@@ -146,7 +178,8 @@ function MeshLoader.new(deps: Deps)
 	-- The manifest entry for `id` when it is approved, valid and of the wanted kind; otherwise nil.
 	local function approved(id: string, kind: Kind): Entry?
 		local entry = deps.manifest[id]
-		if entry == nil or entry.status ~= "approved" or entry.kind ~= kind then
+		-- A hand-edited manifest may hold anything: check the type before indexing it.
+		if type(entry) ~= "table" or entry.status ~= "approved" or entry.kind ~= kind then
 			return nil
 		end
 		local ok, reason = MeshLoader.validate(id, entry)

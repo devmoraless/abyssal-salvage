@@ -2,6 +2,7 @@
 local roblox = require("@lune/roblox")
 local MeshLoader = require("../src/shared/Models/MeshLoader")
 
+local task = require("@lune/task")
 local Instance = roblox.Instance
 local env = { Instance = Instance, Vector3 = roblox.Vector3 }
 
@@ -139,6 +140,77 @@ return {
 		local l = loader(shipped)
 		local model = l.creature("LanternFish")
 		assert(model ~= nil and model.PrimaryPart ~= nil, "the shipped sample builds a creature")
+	end,
+
+	a_manifest_value_that_is_not_a_table_returns_nil = function()
+		local l = loader({ X = 5, Y = true, Z = "text" })
+		assert(l.creature("X") == nil and l.creature("Y") == nil and l.creature("Z") == nil, "garbage must not throw")
+		assert(l.prop("X") == nil and l.harpoon(1) == nil, "every kind survives garbage")
+	end,
+
+	validate_rejects_nan_and_infinite_numbers = function()
+		assert(MeshLoader.validate("A", entry({ baseScale = 0 / 0 })) == false, "NaN baseScale")
+		assert(MeshLoader.validate("B", entry({ baseScale = math.huge })) == false, "infinite baseScale")
+		assert(MeshLoader.validate("C", entry({ holdOffset = { 0, math.huge, 0 } })) == false, "infinite holdOffset")
+		assert(MeshLoader.validate("D", entry({ holdOffset = { 0 / 0, 0, 0 } })) == false, "NaN holdOffset")
+	end,
+
+	concurrent_callers_share_one_load = function()
+		local calls = 0
+		local service = {}
+		function service.CreateMeshPartAsync(_self: any, _meshId: string): any
+			calls += 1
+			task.wait(0.02) -- a real load yields; the other callers arrive meanwhile
+			local part = Instance.new("MeshPart")
+			part.Size = roblox.Vector3.new(2, 2, 2)
+			return part
+		end
+		local l =
+			MeshLoader.new({ env = env, assetService = service, manifest = { Fish = entry() }, warn = function() end })
+		local results: { any } = {}
+		for i = 1, 5 do
+			task.spawn(function()
+				results[i] = l.creature("Fish")
+			end)
+		end
+		task.wait(0.2)
+		assert(calls == 1, "five concurrent callers must start one load, got " .. calls)
+		for i = 1, 5 do
+			assert(results[i] ~= nil, "caller " .. i .. " gets a model")
+		end
+	end,
+
+	a_failed_id_is_retried_after_the_window = function()
+		local now = 0
+		local service, calls = fakeAssetService({ ["rbxassetid://111"] = true })
+		local l = MeshLoader.new({
+			env = env,
+			assetService = service,
+			manifest = { Fish = entry() },
+			warn = function() end,
+			clock = function()
+				return now
+			end,
+		})
+		l.creature("Fish")
+		now = 30
+		l.creature("Fish")
+		assert(#calls == 1, "no retry inside the window")
+		now = 61
+		l.creature("Fish")
+		assert(#calls == 2, "retried once the window passed, got " .. #calls)
+	end,
+
+	each_caller_gets_an_independent_clone = function()
+		local l = loader({ Fish = entry() })
+		local first = l.creature("Fish")
+		assert(first ~= nil and first.PrimaryPart ~= nil, "first model")
+		first.PrimaryPart.Size = roblox.Vector3.new(1, 1, 1)
+		first.PrimaryPart:FindFirstChild("HoldPoint"):Destroy()
+		local second = l.creature("Fish")
+		assert(second ~= nil and second.PrimaryPart ~= nil, "second model")
+		assert(second.PrimaryPart.Size == roblox.Vector3.new(6, 6, 6), "editing one model must not change the next")
+		assert(second.PrimaryPart:FindFirstChild("HoldPoint") ~= nil, "the next model keeps its HoldPoint")
 	end,
 
 	props_are_models_without_holdpoint = function()
