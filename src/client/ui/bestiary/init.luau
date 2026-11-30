@@ -213,7 +213,7 @@ function BestiaryScreen.Open()
 	local screen = kit.Screen({
 		name = "Bestiary",
 		parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
-		displayOrder = 4,
+		displayOrder = 5, -- above the daily streak (4), which opens by itself at join and must not show through this one
 		viewportHeight = camera.ViewportSize.Y,
 	})
 	local panel = kit.Panel({
