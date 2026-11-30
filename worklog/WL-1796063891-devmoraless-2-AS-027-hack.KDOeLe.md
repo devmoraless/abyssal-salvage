@@ -1,13 +1,14 @@
 # worklog/WL-1796063891-devmoraless-2-AS-027-hack.KDOeLe.md · AS-027
 
 ## Live summary
-- Done: 8 creatures generated, judged, approved (try 1: Reactor, Chronos, Void; try 2: Neon, Jelly, Squid; try 3: Relic, Leviathan); manifest, prompts, 10 screenshots; 6 tests green
+- Done: lune run tests generatedcreatures exit 0 (6 passed); full gate + design-lint exit 0; 8 creatures generated and judged in Studio, lineup and 9 close-ups in docs/screens/AS-027; Studio left clean · red at 19bdc52: exit 1 (no assertion line recognized: the reviewer reads the log)
 - Decision: Leviathan and Relic approved at the 3-try cap with reservations, listed in their .md files
 - Why: the cap says report it, not retry forever
 - Failing: none (Studio viewport blanked once, user reopened it)
 - Commands: lune run tests generatedcreatures; full gate
-- Next: PR, internal reviewer, then AS-028 (harpoons and props)
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/36; run .uak/bin/smoke
 
 ## History
 - 1796063891 | CLAIMED | devmoraless-2 | claim; next: read `docs/art/STYLE.md` and generate the NeonRay first (the LanternFish came with AS-026) | Harness: unknown | Model: unknown
 - 1796067201 | CLAIMED | devmoraless-2 | checkpoint; next: PR, internal reviewer, then AS-028 (harpoons and props) | Harness: unknown | Model: unknown
+- 1796067241 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/36; evidence: lune run tests generatedcreatures exit 0 (6 passed); full gate + design-lint exit 0; 8 creatures generated and judged in Studio, lineup and 9 close-ups in docs/screens/AS-027; Studio left clean · red at 19bdc52: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
