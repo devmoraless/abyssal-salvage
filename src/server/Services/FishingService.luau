@@ -16,7 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fishing = require(Shared:WaitForChild("Fishing"))
 local Profile = require(Shared:WaitForChild("Profile"))
 local RateLimit = require(Shared:WaitForChild("RateLimit"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local CreaturesConfig = require(Config:WaitForChild("CreaturesConfig"))
 local MutationsConfig = require(Config:WaitForChild("MutationsConfig"))
@@ -34,25 +34,6 @@ local services: any = {}
 local machine: Fishing.Machine
 local limiter: RateLimit.Limiter
 local events: { [string]: RemoteEvent } = {}
-
--- Remotes are created here, idempotently: ReplicatedStorage.Remotes.<name>. Clients wait for them by name.
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
-end
 
 local function isActive(serviceName: string, method: string): boolean
 	local service = services[serviceName]
@@ -278,7 +259,7 @@ function FishingService.Init(deps: any)
 			"CancelFishing",
 		}
 	do
-		events[name] = getEvent(name)
+		events[name] = Net.getEvent(ReplicatedStorage, Instance.new, name)
 	end
 end
 
