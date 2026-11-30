@@ -42,3 +42,4 @@ Why: a reversible option after 15 min keeps work moving.
 - 1796067201 | AS-027 | Leviathan and Relic approved at the 3-try cap with reservations, listed in their .md files | Why: the cap says report it, not retry forever
 - 1796067567 | AS-040 | Net require replaces the Remotes require on the same line; calls stay in the same Init/Start places | Why: Remotes was read only by the helper's assert; FishingService and ShowcaseService use the same form
 - 1796067595 | AS-039 | subscribers get the defaults (0 coins, level 1) at once before the first payload; unchanged update notifies nobody; bad field keeps previous; connection lives in HudController.Start before the HUD opens | Why: a RemoteEvent hands its queued events to the first connection only, so one connection plus a replaying store removes the start-order dependency
+- 1796067651 | AS-040 | none | Why: none
