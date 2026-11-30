@@ -1,4 +1,0 @@
-Phone check, Device Simulator, portrait viewport 388x820 (Studio trims the 390x844 preset), UIScale 1.14.
-CatchReveal card: x 57..331, y 137..317. Every label inside x 71..317; no TextLabel reports TextFits=false.
-Bottom third (thumbstick and jump) starts at y=533: the card ends 216 px above it.
-The MCP screenshot of this size is only ~200 px wide, so the numbers above are the real evidence.
