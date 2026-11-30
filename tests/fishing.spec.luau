@@ -133,6 +133,60 @@ local function castReasonsInSource(): { [string]: boolean }
 	return reasons
 end
 
+-- AS-041. Fakes of the three services the fishing flow tells about a cast and a catch. They keep state the way the
+-- real ones do (a funnel that logs a step once, a board with the best fish, a trophy), so a test asserts what each
+-- of them ended up knowing, not only that it was called. `log` is every call in the order it arrived, with the
+-- number of arguments it got.
+local ANA = { Name = "AnaTheDiver", UserId = 7 }
+
+local function listeners(): any
+	local w: any = { log = {}, steps = {}, best = {}, refreshes = {}, warnings = {} }
+	local function record(what: string, ...: any)
+		table.insert(w.log, what .. "/" .. select("#", ...))
+	end
+	w.deps = {
+		AnalyticsService = {
+			step = function(player: any, stepName: any, ...: any): boolean
+				record("AnalyticsService.step", player, stepName, ...)
+				local done = w.steps[player] or {}
+				w.steps[player] = done
+				if table.find(done, stepName) then
+					return false
+				end
+				table.insert(done, stepName)
+				return true
+			end,
+		},
+		LeaderboardService = {
+			report = function(player: any, fish: any, ...: any): boolean
+				record("LeaderboardService.report", player, fish, ...)
+				w.best[player] = fish
+				return true
+			end,
+		},
+		PedestalService = {
+			refresh = function(player: any, ...: any)
+				record("PedestalService.refresh", player, ...)
+				w.refreshes[player] = (w.refreshes[player] or 0) + 1
+			end,
+		},
+	}
+	w.notifier = Fishing.newNotifier({
+		warn = function(message: string)
+			table.insert(w.warnings, message)
+		end,
+	})
+	return w
+end
+
+local function sameList(got: any, want: { string }, what: string)
+	assert(type(got) == "table", what .. ": expected a list, got " .. type(got))
+	local a, b = table.concat(got, ", "), table.concat(want, ", ")
+	assert(a == b, string.format("%s: expected [%s], got [%s]", what, b, a))
+end
+
+local CATCH_ORDER = { "AnalyticsService.step", "LeaderboardService.report", "PedestalService.refresh" }
+
 return {
 	accepts_a_cast_in_range_in_an_unlocked_zone = function()
 		local w = setup()
@@ -733,5 +787,274 @@ return {
 		w.fishing:cancel(1)
 		w.advance(Fishing.recastCooldownAfter("tension", base))
 		assert(w.fishing:cast(1, request()).ok, "the honest player is not refused")
+	end,
+
+	-- AS-041: the fishing flow tells the funnel, the board and the pedestal about a cast and a catch.
+	after_a_catch_every_listener_is_told_once = function()
+		local w = listeners()
+		local fish = { id = "fish-1", speciesId = "LanternFish", kg = 10.25, mutationId = "Normal", caughtAt = 1 }
+		local report = w.notifier.notify(w.deps, "catch", ANA, fish)
+
+		-- Once each, in the documented order, with exactly the arguments the real services take.
+		sameList(
+			w.log,
+			{ "AnalyticsService.step/2", "LeaderboardService.report/2", "PedestalService.refresh/1" },
+			"calls"
+		)
+		sameList(Fishing.LISTENER_ORDER.catch, CATCH_ORDER, "the documented order")
+		-- What each service now knows.
+		sameList(w.steps[ANA], { "first_catch" }, "the funnel")
+		assert(rawequal(w.best[ANA], fish), "the board got the very table the catch flow stored, not a copy")
+		assert(w.best[ANA].kg == 10.25 and w.best[ANA].speciesId == "LanternFish", "the fish is unchanged")
+		assert(w.refreshes[ANA] == 1, "the pedestal was refreshed once")
+		sameList(report.told, CATCH_ORDER, "told")
+		sameList(report.skipped, {}, "skipped")
+		sameList(report.failed, {}, "failed")
+		assert(#w.warnings == 0, "nothing to warn about")
+
+		-- A second catch tells everyone once more: the notifier keeps no per-player memory (the funnel does).
+		local second = { id = "fish-2", speciesId = "LanternFish", kg = 11, mutationId = "Normal", caughtAt = 2 }
+		w.notifier.notify(w.deps, "catch", ANA, second)
+		assert(#w.log == 6, "three more calls, got " .. #w.log)
+		assert(rawequal(w.best[ANA], second), "the board saw the second fish")
+		assert(w.refreshes[ANA] == 2, "the pedestal was refreshed again")
+		sameList(w.steps[ANA], { "first_catch" }, "the funnel still has the step once")
+	end,
+
+	a_listener_that_errors_does_not_stop_the_others = function()
+		local fish = { id = "fish-1", speciesId = "LanternFish", kg = 10.25, mutationId = "Normal", caughtAt = 1 }
+		local members = {
+			{ name = "AnalyticsService.step", service = "AnalyticsService", method = "step" },
+			{ name = "LeaderboardService.report", service = "LeaderboardService", method = "report" },
+			{ name = "PedestalService.refresh", service = "PedestalService", method = "refresh" },
+		}
+		for _, broken in members do
+			local w = listeners()
+			w.deps[broken.service][broken.method] = function(player: any)
+				error("boom for " .. player.Name)
+			end
+			local ok, report = pcall(w.notifier.notify, w.deps, "catch", ANA, fish)
+			assert(ok, broken.name .. " threw and the error reached the fishing flow: " .. tostring(report))
+			sameList(report.told, CATCH_ORDER, broken.name .. " broken: told")
+			sameList(report.failed, { broken.name }, broken.name .. " broken: failed")
+			-- The other two did their work.
+			if broken.service ~= "AnalyticsService" then
+				sameList(w.steps[ANA], { "first_catch" }, broken.name .. " broken: the funnel")
+			end
+			if broken.service ~= "LeaderboardService" then
+				assert(rawequal(w.best[ANA], fish), broken.name .. " broken: the board still got the fish")
+			end
+			if broken.service ~= "PedestalService" then
+				assert(w.refreshes[ANA] == 1, broken.name .. " broken: the pedestal was still refreshed")
+			end
+			-- One warning that names the listener and nothing about the player or the error's own text.
+			assert(#w.warnings == 1, broken.name .. " broken: one warning, got " .. #w.warnings)
+			local warning = w.warnings[1]
+			assert(string.find(warning, broken.name, 1, true) ~= nil, "the warning names the listener: " .. warning)
+			assert(string.find(warning, ANA.Name, 1, true) == nil, "the warning has no player name: " .. warning)
+			assert(string.find(warning, "boom", 1, true) == nil, "the warning has no error text: " .. warning)
+			assert(string.find(warning, tostring(ANA.UserId), 1, true) == nil, "nor a user id: " .. warning)
+			-- It fails again on the next catch: still reported, still not stopping the others, not warned twice.
+			local again = w.notifier.notify(w.deps, "catch", ANA, fish)
+			sameList(again.failed, { broken.name }, broken.name .. " broken twice: failed")
+			sameList(again.told, CATCH_ORDER, broken.name .. " broken twice: told")
+			assert(#w.warnings == 1, "one warning per listener name, got " .. #w.warnings)
+		end
+
+		-- Every listener broken at once: all three are tried, each is warned about once, nothing escapes.
+		local w = listeners()
+		for _, member in members do
+			w.deps[member.service][member.method] = function()
+				error({ code = 500 }) -- an error that is not a string
+			end
+		end
+		local report = w.notifier.notify(w.deps, "catch", ANA, fish)
+		sameList(report.failed, CATCH_ORDER, "all broken: failed")
+		assert(#w.warnings == 3, "one warning each, got " .. #w.warnings)
+		-- A warn that itself throws is not allowed to break the flow either.
+		local loud = Fishing.newNotifier({
+			warn = function()
+				error("warn is broken")
+			end,
+		})
+		assert(pcall(loud.notify, w.deps, "catch", ANA, fish), "a broken warn must not reach the fishing flow")
+	end,
+
+	a_missing_listener_is_skipped = function()
+		local fish = { id = "fish-1", speciesId = "LanternFish", kg = 10.25, mutationId = "Normal", caughtAt = 1 }
+
+		-- A service that has not landed (or was removed from deps).
+		local w = listeners()
+		w.deps.LeaderboardService = nil
+		local report = w.notifier.notify(w.deps, "catch", ANA, fish)
+		sameList(report.skipped, { "LeaderboardService.report" }, "no service: skipped")
+		sameList(report.told, { "AnalyticsService.step", "PedestalService.refresh" }, "no service: told")
+		sameList(report.failed, {}, "no service: failed")
+		sameList(w.steps[ANA], { "first_catch" }, "no service: the funnel still learnt it")
+		assert(w.refreshes[ANA] == 1, "no service: the pedestal was still refreshed")
+		assert(#w.warnings == 0, "a missing listener is not a failure: no warning")
+
+		-- A service without the function.
+		w = listeners()
+		w.deps.PedestalService = {}
+		report = w.notifier.notify(w.deps, "catch", ANA, fish)
+		sameList(report.skipped, { "PedestalService.refresh" }, "no function: skipped")
+		sameList(report.told, { "AnalyticsService.step", "LeaderboardService.report" }, "no function: told")
+		assert(rawequal(w.best[ANA], fish), "no function: the board still got the fish")
+
+		-- A member with the right name that is not a function, and a service that is not a table.
+		for _, junk in { "soon", 42, true, {} } :: { any } do
+			w = listeners()
+			w.deps.AnalyticsService.step = junk
+			w.deps.PedestalService = junk
+			local ok, result = pcall(w.notifier.notify, w.deps, "catch", ANA, fish)
+			assert(ok, type(junk) .. " in place of a listener threw: " .. tostring(result))
+			sameList(result.skipped, { "AnalyticsService.step", "PedestalService.refresh" }, type(junk) .. ": skipped")
+			sameList(result.told, { "LeaderboardService.report" }, type(junk) .. ": told")
+			sameList(result.failed, {}, type(junk) .. ": failed")
+			assert(rawequal(w.best[ANA], fish), type(junk) .. ": the board still got the fish")
+			assert(#w.warnings == 0, type(junk) .. ": no warning")
+		end
+
+		-- No services at all: before the others land, or with deps that are not a table.
+		w = listeners()
+		for _, deps in { {}, false, "deps", 3 } :: { any } do
+			local ok, result = pcall(w.notifier.notify, deps, "catch", ANA, fish)
+			assert(ok, "deps of type " .. type(deps) .. " threw: " .. tostring(result))
+			sameList(result.skipped, CATCH_ORDER, "nothing to tell: skipped")
+			sameList(result.told, {}, "nothing to tell: told")
+		end
+		local ok, result = pcall(w.notifier.notify, nil, "cast", ANA)
+		assert(ok, "nil deps threw: " .. tostring(result))
+		sameList(result.skipped, { "AnalyticsService.step" }, "nil deps on a cast: skipped")
+		assert(#w.log == 0, "nobody was called")
+	end,
+
+	a_cast_tells_only_the_funnel = function()
+		local w = listeners()
+		local report = w.notifier.notify(w.deps, "cast", ANA)
+		sameList(w.log, { "AnalyticsService.step/2" }, "calls")
+		sameList(Fishing.LISTENER_ORDER.cast, { "AnalyticsService.step" }, "the documented order")
+		sameList(w.steps[ANA], { "first_cast" }, "the funnel")
+		assert(w.best[ANA] == nil, "a cast is not a catch: the board is not told")
+		assert(w.refreshes[ANA] == nil, "a cast changes no inventory: the pedestal is not told")
+		sameList(report.told, { "AnalyticsService.step" }, "told")
+		sameList(report.skipped, {}, "skipped")
+		-- Every accepted cast tells the funnel; logging the step once is the funnel's job, and it does it.
+		w.notifier.notify(w.deps, "cast", ANA)
+		sameList(w.log, { "AnalyticsService.step/2", "AnalyticsService.step/2" }, "calls after two casts")
+		sameList(w.steps[ANA], { "first_cast" }, "the funnel after two casts")
+		-- Then the catch: the funnel has both steps, in the order they happened.
+		w.notifier.notify(w.deps, "catch", ANA, { id = "f", speciesId = "LanternFish", kg = 10, mutationId = "Normal" })
+		sameList(w.steps[ANA], { "first_cast", "first_catch" }, "the funnel after the catch")
+	end,
+
+	an_unknown_event_tells_nobody = function()
+		local w = listeners()
+		for _, event in { "sale", "Catch", "", 1, true, {} } :: { any } do
+			local ok, report = pcall(w.notifier.notify, w.deps, event, ANA, { speciesId = "LanternFish" })
+			assert(ok, "event " .. tostring(event) .. " threw: " .. tostring(report))
+			sameList(report.told, {}, "told")
+			sameList(report.skipped, {}, "skipped")
+			sameList(report.failed, {}, "failed")
+		end
+		local ok, report = pcall(w.notifier.notify, w.deps, nil, ANA)
+		assert(ok and #report.told == 0, "no event at all tells nobody")
+		assert(#w.log == 0, "nobody was called")
+		assert(#w.warnings == 0, "and nothing was warned")
+	end,
+
+	a_listener_that_yields_does_not_hold_the_fishing_flow = function()
+		-- The service injects task.spawn; here a coroutine does the same job: the listener runs at once, up to its
+		-- first yield, and the caller goes on. PedestalService.refresh can yield (it may load a mesh).
+		local threads: { thread } = {}
+		local warnings: { string } = {}
+		local notifier = Fishing.newNotifier({
+			spawn = function(run: () -> ())
+				local thread = coroutine.create(run)
+				table.insert(threads, thread)
+				local ok, problem = coroutine.resume(thread)
+				assert(ok, tostring(problem))
+			end,
+			warn = function(message: string)
+				table.insert(warnings, message)
+			end,
+		})
+		local w = listeners()
+		local fish = { id = "fish-1", speciesId = "LanternFish", kg = 10.25, mutationId = "Normal", caughtAt = 1 }
+		local built = false
+		w.deps.PedestalService.refresh = function(player: any)
+			coroutine.yield() -- building the trophy
+			built = true
+			error("the mesh failed for " .. player.Name)
+		end
+		-- The first listener yields too: the board, after it, must hear about the catch before it ends.
+		local stepDone = false
+		local realStep = w.deps.AnalyticsService.step
+		w.deps.AnalyticsService.step = function(player: any, stepName: any)
+			coroutine.yield()
+			stepDone = true
+			return realStep(player, stepName)
+		end
+
+		local report = notifier.notify(w.deps, "catch", ANA, fish)
+		assert(#threads == 3, "each listener got its own thread, got " .. #threads)
+		assert(not stepDone and not built, "notify came back while two listeners were still waiting")
+		assert(rawequal(w.best[ANA], fish), "the board was told without waiting for the funnel")
+		sameList(report.told, CATCH_ORDER, "told")
+		sameList(report.failed, {}, "nothing has failed yet")
+
+		-- The slow ones end later: the funnel learns the step, and the failure after the yield is still caught,
+		-- added to the same report and warned about once.
+		for _, thread in threads do
+			if coroutine.status(thread) == "suspended" then
+				local ok, problem = coroutine.resume(thread)
+				assert(ok, "an error escaped the listener's thread: " .. tostring(problem))
+			end
+		end
+		assert(stepDone and built, "both listeners ran to their end")
+		sameList(w.steps[ANA], { "first_catch" }, "the funnel")
+		sameList(report.failed, { "PedestalService.refresh" }, "failed, once it happened")
+		assert(#warnings == 1, "one warning, got " .. #warnings)
+		assert(string.find(warnings[1], ANA.Name, 1, true) == nil, "the warning has no player name")
+	end,
+
+	a_spawn_that_throws_does_not_stop_the_others = function()
+		local calls = 0
+		local flaky = Fishing.newNotifier({
+			spawn = function(run: () -> ())
+				calls += 1
+				if calls == 1 then
+					error("no thread for you")
+				end
+				run()
+			end,
+		})
+		local w = listeners()
+		local fish = { id = "fish-1", speciesId = "LanternFish", kg = 10.25, mutationId = "Normal", caughtAt = 1 }
+		local ok, result = pcall(flaky.notify, w.deps, "catch", ANA, fish)
+		assert(ok, "a broken spawn reached the fishing flow: " .. tostring(result))
+		sameList(result.failed, { "AnalyticsService.step" }, "failed")
+		assert(rawequal(w.best[ANA], fish) and w.refreshes[ANA] == 1, "the others were told")
+	end,
+
+	telling_the_listeners_changes_nothing_in_the_fishing_machine = function()
+		-- The catch the machine hands out goes to the listeners as it is; a listener's failure is no strike, no
+		-- open session and no refusal of the next cast (the notifier never sees the machine).
+		local w = setup()
+		toBite(w, 1)
+		w.advance(Fishing.MIN_EXTRACT_SECONDS)
+		local result = w.fishing:extract(1)
+		assert(result.ok, "the extraction is accepted")
+		local l = listeners()
+		l.deps.LeaderboardService.report = function()
+			error("the board is down")
+		end
+		local report = l.notifier.notify(l.deps, "catch", ANA, result.fish)
+		sameList(report.failed, { "LeaderboardService.report" }, "failed")
+		assert(result.ok and result.fish.kg == 10.25, "the catch is still the catch")
+		assert(w.fishing:state(1) == "idle", "the session is over as before")
+		assert(w.fishing:strikes(1) == 0, "no strike for a listener's failure")
+		assert(w.fishing:cast(1, request()).ok, "the next cast is accepted as before")
 	end,
 }

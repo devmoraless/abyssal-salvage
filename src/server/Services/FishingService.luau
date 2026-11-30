@@ -34,6 +34,9 @@ local services: any = {}
 local machine: Fishing.Machine
 local limiter: RateLimit.Limiter
 local events: { [string]: RemoteEvent } = {}
+-- Tells the other services about a cast and a catch (Fishing.newNotifier: who, in which order, each one protected and
+-- in its own thread). It reads them from `services` when the event happens, and a missing one is skipped.
+local notifier = Fishing.newNotifier({ spawn = task.spawn, warn = warn })
 
 local function isActive(serviceName: string, method: string): boolean
 	local service = services[serviceName]
@@ -178,6 +181,7 @@ local function onRequestCast(player: Player, point: any)
 		return
 	end
 	task.delay(result.biteAfter, tryBite, player, player.UserId, result.sessionId, BITE_RETRIES)
+	notifier.notify(services, "cast", player) -- after the bite is scheduled: a listener cannot cost the player a bite
 end
 
 local function announcementText(player: Player, fish: any): string
@@ -224,6 +228,8 @@ local function onSubmitExtraction(player: Player)
 	if result.announce then
 		events.GlobalAnnouncement:FireAllClients({ text = announcementText(player, fish), mutationId = fish.mutationId })
 	end
+	-- Last: the catch is in the profile and the player has been told, so a listener can neither lose nor delay it.
+	notifier.notify(services, "catch", player, fish)
 end
 
 local function onCancelFishing(player: Player)
