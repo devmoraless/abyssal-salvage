@@ -37,7 +37,7 @@ local TEXT = {
 
 local PANEL_WIDTH = 300
 local PANEL_TOP = 0.2 -- of the screen height
-local ROW_HEIGHT = Theme.touchTarget + Theme.spacing.sm -- two lines of text next to a button
+local ROW_HEIGHT = Theme.touchTarget -- two lines of text next to a button: the minimum touch target keeps the panel short
 local BUTTON_WIDTH = 96
 
 local MerchantScreen = {}

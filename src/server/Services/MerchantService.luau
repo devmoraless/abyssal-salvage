@@ -158,7 +158,9 @@ local function showStand()
 	text.Size = UDim2.fromScale(1, 1)
 	text.BackgroundTransparency = 1
 	text.Text = "Mercader Fantasma"
-	text.TextColor3 = Theme.color.text
+	text.TextColor3 = Theme.color.accent
+	text.TextScaled = true
+	text.TextStrokeTransparency = 0.4
 	text.Parent = tag
 
 	local prompt = Instance.new("ProximityPrompt")
