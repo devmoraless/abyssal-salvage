@@ -995,4 +995,268 @@ function cases.a_nan_clock_cannot_grow_the_keys()
 	assert(#roster:identities() <= Analytics.MAX_RECENT, "bounded: " .. #roster:identities())
 end
 
+-- ---------------------------------------------------------------- AS-043: a clock that cannot be trusted
+
+-- A reporter on a clock the test scripts reading by reading (the reporter reads it exactly once per report: no
+-- roster here, which would read it too). `readings` counts them.
+local function scriptedReporter(read: (index: number) -> number): (any, { string }, { readings: number })
+	local state = { readings = 0 }
+	local lines: { string } = {}
+	local reporter = Analytics.newReporter({
+		clock = function()
+			state.readings += 1
+			return read(state.readings)
+		end,
+		sink = function(line: string)
+			table.insert(lines, line)
+		end,
+		identities = function()
+			return {}
+		end,
+	})
+	return reporter, lines, state
+end
+
+local function reportUnique(reporter: any, howMany: number, tag: string): number
+	local sent = 0
+	for i = 1, howMany do
+		if reporter:report(tag .. " failure number " .. i, "", nil) then
+			sent += 1
+		end
+	end
+	return sent
+end
+
+function cases.a_backwards_clock_keeps_the_limit()
+	-- The reviewer's case: every reading is a little earlier than the one before.
+	local forwardFrom: number? = nil
+	local last = 0
+	local reporter, lines, state = scriptedReporter(function(index: number): number
+		if forwardFrom == nil then
+			last = 1e6 - index * 0.016
+		else
+			last += 1
+		end
+		return last
+	end)
+	reportUnique(reporter, 6000, "backwards")
+	assert(
+		#lines == Analytics.MAX_REPORTS_PER_WINDOW,
+		"a clock running backwards gets one window's lines, not one per error: " .. #lines
+	)
+	assert(reporter:size() <= Analytics.MAX_KEYS, "keys stay bounded: " .. reporter:size())
+
+	-- Once it runs forward again, reporting resumes by itself: after a full interval of steady readings.
+	forwardFrom = state.readings
+	local resumedAfter: number? = nil
+	for i = 1, 200 do
+		if reporter:report("forward failure number " .. i, "", nil) then
+			resumedAfter = i
+			break
+		end
+	end
+	assert(
+		resumedAfter == Analytics.REPORT_INTERVAL_SECONDS,
+		"it resumes after one interval: " .. tostring(resumedAfter)
+	)
+	local dropped = 6000 - Analytics.MAX_REPORTS_PER_WINDOW + Analytics.REPORT_INTERVAL_SECONDS - 1
+	assert(
+		lines[#lines - 1] == Analytics.REPORT_PREFIX .. " suppressed=" .. dropped,
+		"and says what was dropped meanwhile: " .. lines[#lines - 1]
+	)
+	assert(contains(lines[#lines], "forward failure number 60"), "then the error: " .. lines[#lines])
+	-- And then it is an ordinary reporter: one window's lines per interval.
+	local before = #lines
+	reportUnique(reporter, 59, "same window") -- 59 more seconds: still the window that just opened
+	assert(
+		#lines == before + Analytics.MAX_REPORTS_PER_WINDOW - 2,
+		"the rest of that window's budget: " .. #lines - before
+	)
+
+	-- One error in a loop on the same clock: reported once, not every time the clock is behind its last report.
+	local loop, loopLines = scriptedReporter(function(index: number): number
+		return 1e6 - index * 0.016
+	end)
+	for _ = 1, 6000 do
+		loop:report("boom", "", nil)
+	end
+	assert(#loopLines == 1, "the same error is still one report: " .. #loopLines)
+end
+
+function cases.an_alternating_clock_keeps_the_limit()
+	-- Far forward, far back, for ever: the forward swing lands on time a window already used.
+	local reporter, lines = scriptedReporter(function(index: number): number
+		return if index % 2 == 1 then 1e9 else -1e9
+	end)
+	reportUnique(reporter, 6000, "alternating")
+	assert(#lines == Analytics.MAX_REPORTS_PER_WINDOW, "one window's lines: " .. #lines)
+	assert(reporter:size() <= Analytics.MAX_KEYS, "keys stay bounded: " .. reporter:size())
+
+	-- Starting on the low side: the first swing forward is a jump like any other (one more window), the rest are not.
+	local low, lowLines = scriptedReporter(function(index: number): number
+		return if index % 2 == 1 then -1e9 else 1e9
+	end)
+	reportUnique(low, 6000, "alternating")
+	assert(#lowLines <= Analytics.MAX_REPORTS_PER_WINDOW + 1, "the first reading, then one window: " .. #lowLines)
+
+	-- The forward swing lands a little lower every time: time no window used, but the clock just went backwards.
+	local drifting, driftingLines = scriptedReporter(function(index: number): number
+		return if index % 2 == 1 then 1e9 - index * 100 else -1e9
+	end)
+	reportUnique(drifting, 6000, "drifting")
+	assert(#driftingLines == Analytics.MAX_REPORTS_PER_WINDOW, "still one window's lines: " .. #driftingLines)
+
+	-- A cycle of three readings far apart: each is new once.
+	local cycle, cycleLines = scriptedReporter(function(index: number): number
+		return ({ 0, 1e6, 1e9 })[index % 3 + 1]
+	end)
+	reportUnique(cycle, 6000, "cycle")
+	assert(
+		#cycleLines <= 3 * Analytics.MAX_REPORTS_PER_WINDOW,
+		"at most a window per reading never seen: " .. #cycleLines
+	)
+
+	-- One error in a loop: the per-error interval cannot be used to get around the window either.
+	local loop, loopLines = scriptedReporter(function(index: number): number
+		return if index % 2 == 1 then 1e9 else -1e9
+	end)
+	for _ = 1, 6000 do
+		loop:report("boom", "", nil)
+	end
+	assert(#loopLines <= Analytics.MAX_REPORTS_PER_WINDOW, "bounded by the window: " .. #loopLines)
+
+	-- A clock that returns garbage: a window opens only on a reading later than every one before it, so the lines
+	-- are bounded by how many such readings there were (counted here, independently).
+	local seed = 12345
+	local highest = -math.huge
+	local records = 0
+	local garbage, garbageLines = scriptedReporter(function(): number
+		seed = (seed * 1103515245 + 12345) % 2147483648
+		local reading = seed / 2147483648 * 2e9 - 1e9
+		if reading > highest then
+			highest = reading
+			records += 1
+		end
+		return reading
+	end)
+	reportUnique(garbage, 6000, "garbage")
+	assert(records < 60, "the test clock is garbage, not a clock: " .. records)
+	assert(
+		#garbageLines <= records * Analytics.MAX_REPORTS_PER_WINDOW,
+		"a window needs a reading later than all before: " .. #garbageLines .. " lines, " .. records .. " such readings"
+	)
+	assert(garbage:size() <= Analytics.MAX_KEYS, "keys stay bounded: " .. garbage:size())
+end
+
+function cases.a_single_clock_jump_recovers_by_itself()
+	-- One jump back: no new budget for it, and after an interval of steady readings everything is as before.
+	local now = 1000
+	local back, backLines = scriptedReporter(function(): number
+		return now
+	end)
+	reportUnique(back, 30, "before")
+	assert(#backLines == Analytics.MAX_REPORTS_PER_WINDOW, "a full window: " .. #backLines)
+	now = 10
+	reportUnique(back, 30, "after the jump back")
+	assert(#backLines == Analytics.MAX_REPORTS_PER_WINDOW, "the jump back is not a new window: " .. #backLines)
+	local resumedAfter: number? = nil
+	for i = 1, 200 do
+		now += 1
+		if back:report("steady failure number " .. i, "", nil) then
+			resumedAfter = i
+			break
+		end
+	end
+	assert(
+		resumedAfter == Analytics.REPORT_INTERVAL_SECONDS,
+		"one interval later it reports: " .. tostring(resumedAfter)
+	)
+	assert(
+		backLines[#backLines - 1] == Analytics.REPORT_PREFIX .. " suppressed=" .. (10 + 30 + 59),
+		"nothing was lost from the count: " .. backLines[#backLines - 1]
+	)
+
+	-- One jump forward is time passing, as it always was: a new window.
+	now = 1000
+	local forward, forwardLines = scriptedReporter(function(): number
+		return now
+	end)
+	reportUnique(forward, 30, "before")
+	now = 1e9
+	reportUnique(forward, 30, "after the jump forward")
+	assert(
+		forwardLines[Analytics.MAX_REPORTS_PER_WINDOW + 1] == Analytics.REPORT_PREFIX .. " suppressed=10",
+		"the new window starts with the count: " .. forwardLines[Analytics.MAX_REPORTS_PER_WINDOW + 1]
+	)
+	assert(#forwardLines == 2 * Analytics.MAX_REPORTS_PER_WINDOW, "one more window: " .. #forwardLines)
+	-- The spike ends and the clock is back where it was: no new window for coming back, and it does not stay
+	-- silent until the clock reaches the spike again.
+	now = 1001
+	reportUnique(forward, 30, "after the spike")
+	assert(#forwardLines == 2 * Analytics.MAX_REPORTS_PER_WINDOW, "coming back is not a new window: " .. #forwardLines)
+	resumedAfter = nil
+	for i = 1, 200 do
+		now += 1
+		if forward:report("steady failure number " .. i, "", nil) then
+			resumedAfter = i
+			break
+		end
+	end
+	assert(
+		resumedAfter == Analytics.REPORT_INTERVAL_SECONDS,
+		"one interval later it reports: " .. tostring(resumedAfter)
+	)
+
+	-- An error last reported "in the future" (during the spike) is neither silenced for ever nor reported every
+	-- time: its interval starts again from the first reading after the clock came back.
+	now = 1000
+	local keyed, keyedLines = scriptedReporter(function(): number
+		return now
+	end)
+	keyed:report("boom", "", nil)
+	now = 1e9
+	keyed:report("boom", "", nil)
+	assert(#keyedLines == 2, "reported before and during the spike: " .. #keyedLines)
+	now = 1001
+	for _ = 1, 10 do
+		keyed:report("boom", "", nil)
+	end
+	assert(#keyedLines == 2, "not every time the clock is behind the last report: " .. #keyedLines)
+	now = 1001 + Analytics.REPORT_INTERVAL_SECONDS - 1
+	keyed:report("boom", "", nil)
+	assert(#keyedLines == 2, "nor before its interval: " .. #keyedLines)
+	now = 1001 + Analytics.REPORT_INTERVAL_SECONDS
+	assert(keyed:report("boom", "", nil) == true, "and not silenced: it is reported an interval later")
+	assert(contains(keyedLines[3], "count=12 "), "with everything counted: " .. keyedLines[3])
+end
+
+function cases.an_infinite_clock_reading_is_a_broken_clock()
+	for _, broken in { math.huge, -math.huge } do
+		local now = broken
+		local reporter, lines = scriptedReporter(function(): number
+			return now
+		end)
+		reportUnique(reporter, 6000, "infinite")
+		assert(#lines == Analytics.MAX_REPORTS_PER_WINDOW, "one window's lines: " .. #lines)
+		assert(reporter:size() <= Analytics.MAX_KEYS, "keys stay bounded: " .. reporter:size())
+		now = 5000
+		assert(reporter:report("after the clock came back", "", nil) == true, "reporting goes on")
+		assert(
+			lines[#lines - 1] == Analytics.REPORT_PREFIX .. " suppressed=" .. (6000 - Analytics.MAX_REPORTS_PER_WINDOW),
+			"with what was dropped: " .. lines[#lines - 1]
+		)
+	end
+
+	-- Good readings with broken ones in between: the broken ones are no time at all.
+	local index = 0
+	local mixed, mixedLines = scriptedReporter(function(): number
+		index += 1
+		return if index % 2 == 0 then 0 / 0 else 1000 + index * 0.016
+	end)
+	reportUnique(mixed, 3000, "mixed") -- 48 seconds of clock time
+	assert(#mixedLines == Analytics.MAX_REPORTS_PER_WINDOW, "one window: " .. #mixedLines)
+	reportUnique(mixed, 3000, "mixed again") -- 96 seconds in all: a second window, as on a good clock
+	assert(#mixedLines == 2 * Analytics.MAX_REPORTS_PER_WINDOW, "and the next when its time comes: " .. #mixedLines)
+end
+
 return cases

@@ -459,6 +459,9 @@ Analytics.REPORT_INTERVAL_SECONDS = 60
 Analytics.MAX_KEYS = 50
 -- Lines sent per window, whatever the errors are (messages that differ every time would otherwise all be "first").
 Analytics.MAX_REPORTS_PER_WINDOW = 20
+-- After the clock went backwards, this many readings in a row that do not, spanning the interval, before a window
+-- may again start on time an earlier window already used (see startsNewWindow).
+Analytics.CLOCK_TRUST_READINGS = 20
 -- Raw (unscrubbed) messages remembered so a repeat is counted without being scrubbed again; see newReporter.
 -- Never more of them than keys, and a longer message is never remembered: at most MAX_RAW_KEYS * MAX_RAW_BYTES
 -- bytes of raw text are held, in server memory only.
@@ -514,25 +517,78 @@ function Analytics.newReporter(config: ReporterConfig)
 	local sequence = 0
 	local lastNow = 0
 	local windowStart: number? = nil
+	-- Where the last window that came with a new budget began. `windowStart` is earlier than this only after the
+	-- clock went backwards.
+	local budgetStart = 0
+	-- The readings since the clock last went backwards or was not a number: where they began and how many.
+	local steadyFrom = 0
+	local steadyReadings = 0
 	local sentInWindow = 0
 	local suppressed = 0
 	local busy = false
 	local reporter = {}
 
-	-- The time. A reading that is not a finite number (NaN compares false with everything, so no window would
-	-- ever end and no error would ever be "recent") is replaced by the last good one: time stands still until the
-	-- clock works again.
+	-- The time, and what a faulty clock is not allowed to do with it. Called once per report.
+	--   * A reading that is not a finite number (NaN compares false with everything, so no window would ever end
+	--     and no error would ever be "recent") is replaced by the last good one: time stands still until the clock
+	--     works again.
+	--   * A reading earlier than the start of the window moves that start back to it and keeps what the window
+	--     already sent: going backwards is never a new budget.
 	local function readClock(): number
 		local now = clock()
-		if isFiniteNumber(now) then
-			lastNow = now
-			return now
+		if not isFiniteNumber(now) then
+			steadyReadings = 0
+			return lastNow
 		end
-		return lastNow
+		if steadyReadings == 0 or now < lastNow then
+			steadyFrom = now
+			steadyReadings = 1
+		else
+			steadyReadings += 1
+		end
+		lastNow = now
+		if windowStart ~= nil and now < windowStart then
+			windowStart = now
+		end
+		return now
 	end
 
+	-- True when a line offered now opens a window with a new budget: the interval has passed since this window
+	-- began, and either
+	--   * it has also passed since the last window that got a budget began (always so on a clock that never went
+	--     backwards: this is then the whole rule, as it always was), so no stretch of clock time is used twice; or
+	--   * the clock went backwards at some point, and has since given CLOCK_TRUST_READINGS readings in a row, none
+	--     earlier than the one before, that span the interval: it is believed again.
+	-- Without the second, one spike far forward would silence the reporter until the clock got there again;
+	-- with only "the interval has passed since this window began", a clock that swings back and forth would get a
+	-- new budget on every swing forward.
 	local function startsNewWindow(now: number): boolean
-		return windowStart == nil or now - windowStart >= Analytics.REPORT_INTERVAL_SECONDS or now < windowStart
+		if windowStart == nil then
+			return true
+		end
+		if now - windowStart < Analytics.REPORT_INTERVAL_SECONDS then
+			return false
+		end
+		if now - budgetStart >= Analytics.REPORT_INTERVAL_SECONDS then
+			return true
+		end
+		return steadyReadings >= Analytics.CLOCK_TRUST_READINGS
+			and now - steadyFrom >= Analytics.REPORT_INTERVAL_SECONDS
+	end
+
+	-- True when this error was reported less than the interval ago. A report "in the future" (the clock went
+	-- backwards since) counts from now instead: the error is neither reported every time nor silenced until the
+	-- clock gets back there.
+	local function sentRecently(entry: { lastSent: number? }, now: number): boolean
+		local sentAt = entry.lastSent
+		if sentAt == nil then
+			return false
+		end
+		if now < sentAt then
+			entry.lastSent = now
+			return true
+		end
+		return now - sentAt < Analytics.REPORT_INTERVAL_SECONDS
 	end
 
 	-- True when a line offered now would be dropped: what `send` decides, known before paying for the line.
@@ -544,6 +600,7 @@ function Analytics.newReporter(config: ReporterConfig)
 	local function send(now: number, line: string): boolean
 		if startsNewWindow(now) then
 			windowStart = now
+			budgetStart = now
 			sentInWindow = 0
 			if suppressed > 0 then
 				local dropped = suppressed
@@ -634,8 +691,7 @@ function Analytics.newReporter(config: ReporterConfig)
 		local known = if raw ~= nil then raws[raw] else nil
 		local knownEntry = if known ~= nil then entries[known.key] else nil
 		if known ~= nil and knownEntry ~= nil then
-			local sentAt = knownEntry.lastSent
-			local recent = sentAt ~= nil and now >= sentAt and now - sentAt < Analytics.REPORT_INTERVAL_SECONDS
+			local recent = sentRecently(knownEntry, now)
 			if recent or full then
 				known.seen = sequence
 				knownEntry.pending += 1
@@ -670,8 +726,7 @@ function Analytics.newReporter(config: ReporterConfig)
 		end
 		entry.pending += 1
 		entry.lastSeen = sequence
-		local lastSent = entry.lastSent
-		if lastSent ~= nil and now >= lastSent and now - lastSent < Analytics.REPORT_INTERVAL_SECONDS then
+		if sentRecently(entry, now) then
 			return false -- counted; it goes out with the next report of this error
 		end
 		local line = string.format(
