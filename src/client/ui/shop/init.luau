@@ -112,7 +112,7 @@ local function build()
 					local text = if fish.mutationId ~= "Normal" and type(fish.mutationId) == "string"
 						then string.format(TEXT.rowMutated, name, fish.mutationId, fish.kg or 0, fish.price or 0)
 						else string.format(TEXT.row, name, fish.kg or 0, fish.price or 0)
-					local label = kit.Label({ text = text, size = "small", fit = true, parent = row })
+					local label = kit.Label({ text = text, size = "body", fit = true, parent = row })
 					label.Size = UDim2.new(1, -92, 1, 0)
 					local fishId = fish.id
 					local button = kit.Button({
@@ -150,6 +150,7 @@ local function build()
 				font = "number",
 				tone = "accent",
 				align = "Center",
+				fit = true, -- shrink to the panel instead of touching its edges
 				name = "Next",
 				parent = panel,
 			})
@@ -164,7 +165,7 @@ local function build()
 			end
 			kit.Button({
 				text = TEXT.upgrade,
-				kind = "primary",
+				kind = if coins >= nextUpgrade.cost then "primary" else "secondary", -- looks unavailable until it can be bought
 				width = PANEL_WIDTH - Theme.spacing.md * 2,
 				onClick = function()
 					fire("UpgradeHarpoon")
