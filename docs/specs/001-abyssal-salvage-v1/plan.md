@@ -116,7 +116,8 @@ Every remote is declared in `src/shared/Remotes.luau`. The server creates them; 
 | ActivateTotem | C→S | none |
 | EventStateChanged | S→C all | `{ crimsonTide: { endsAt }?, totem: { endsAt, by }?, merchant: { endsAt, stock }? }` |
 | LeaderboardUpdated | S→C all | `{ top: { { name, speciesId, kg, mutationId } } }` |
-| ProfileUpdated | S→C | the profile fields the UI shows |
+| ProfileUpdated | S→C | the profile fields the UI shows (`coins`, `harpoonLevel`; never the backpack) |
+| ShopUpdated | S→C | `{ coins, harpoonLevel, inventory: { { id, speciesId, kg, mutationId, price } }, total, nextUpgrade: { level, cost }? }`: the shop's own view, sent after a sale, an upgrade and when a shop opens |
 | ClaimDailyStreak | C→S | none |
 | BuyMerchantItem | C→S | `itemId: string` |
 | TradeRequest / TradeRespond / TradeSetOffer / TradeConfirm / TradeCancel | C→S | see the trade task |
