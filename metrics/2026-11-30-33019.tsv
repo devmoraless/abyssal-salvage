@@ -12,6 +12,7 @@
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
+# ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 1795907723	integrate	AS-037	0	-	23985	devmoraless-1	other
 1795907731	status	AS-026	0	-	7633	-	other
 1795907808	review	AS-026	0	-	9125	david-r	other
@@ -159,3 +160,30 @@
 1796059647	status	AS-015	0	-	5705	-	claude-code
 1796059661	status	AS-012	0	-	1964	-	claude-code
 1796059669	status	-	0	-	5134	-	claude-code
+1796059821	status	-	0	-	6102	-	claude-code
+1796059849	done	AS-009	0	-	13715	devmoraless-1	claude-code
+1796059850	status	-	0	-	6742	-	other
+1796059865	done	AS-012	0	-	15191	devmoraless-4	claude-code
+1796059882	done	AS-015	0	-	14944	devmoraless-2	claude-code
+1796059896	integrate	AS-036	0	-	36387	devmoraless-3	other
+1796059903	integrate	AS-009	0	-	5441	devmoraless-3	other
+1796059911	integrate	AS-012	0	-	7920	devmoraless-3	other
+1796059917	next	-	0	-	12578	-	claude-code
+1796059917	integrate	AS-015	0	-	5807	devmoraless-3	other
+1796059923	status	-	0	-	5610	-	other
+1796059928	board	-	0	-	3860	-	other
+1796059931	status	-	0	-	1718	-	claude-code
+1796059942	graph	-	0	-	11484	-	claude-code
+1796059959	claim	AS-018	0	-	15696	devmoraless-1	other
+1796059963	inbox	-	0	-	3764	devmoraless-1	other
+1796059976	claim	AS-016	0	-	16018	devmoraless-2	claude-code
+1796059981	inbox	-	0	-	4163	devmoraless-2	claude-code
+1796059989	claim	AS-021	3	one-live-task	20336	devmoraless-2	other
+1796059999	status	-	0	-	8265	-	other
+1796060027	claim	AS-021	0	-	15435	devmoraless-3	other
+1796060031	inbox	-	0	-	3083	devmoraless-3	other
+1796060033	status	-	0	-	2102	-	other
+1796060056	red	AS-016	0	-	1116	devmoraless-2	claude-code
+1796060159	status	AS-018	0	-	7461	devmoraless-1	other
+1796060163	status	AS-021	0	-	11638	devmoraless-3	other
+1796060245	checkpoint	AS-016	0	-	11216	devmoraless-2	claude-code
