@@ -30,13 +30,15 @@ local scheduler: Events.Scheduler?
 local atmosphere: any
 local stateChanged: RemoteEvent
 local totemService: any -- deps.TotemService, never required directly
+local merchantService: any -- deps.MerchantService, never required directly
 
 local function clock(): number
 	return Workspace:GetServerTimeNow()
 end
 
--- Everything the clients should know: the Crimson Tide this service owns plus the Global Totem TotemService owns.
--- EventStateChanged REPLACES what a client holds, so a message with only one of the two would erase the other.
+-- Everything the clients should know: the Crimson Tide this service owns plus the Global Totem TotemService owns and the
+-- Ghost Merchant MerchantService owns. EventStateChanged REPLACES what a client holds, so a message with only some of
+-- them would erase the others.
 local function fullState(current: Events.Scheduler?): { [string]: any }
 	local state: { [string]: any } = {}
 	if current then
@@ -44,9 +46,11 @@ local function fullState(current: Events.Scheduler?): { [string]: any }
 			state[key] = value
 		end
 	end
-	if totemService ~= nil and type(totemService.getState) == "function" then
-		for key, value in totemService.getState() do
-			state[key] = value
+	for _, other in { totemService, merchantService } do
+		if other ~= nil and type(other.getState) == "function" then
+			for key, value in other.getState() do
+				state[key] = value
+			end
 		end
 	end
 	return state
@@ -89,6 +93,7 @@ end
 
 function EventService.Init(deps: any)
 	totemService = deps.TotemService -- optional: without it the state is the tide alone
+	merchantService = deps.MerchantService -- optional too: the Ghost Merchant is its own task
 	scheduler = Events.new(clock)
 	atmosphere = Atmosphere.new(Lighting, {
 		theme = Theme,

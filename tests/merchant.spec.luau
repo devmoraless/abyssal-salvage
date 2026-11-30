@@ -174,4 +174,41 @@ return {
 			assert(item.stock > 0 and item.stock % 1 == 0, item.id .. " has a whole positive stock")
 		end
 	end,
+
+	-- The words the player reads (Spanish, plain text): a name for every item the config sells, a message for each
+	-- refusal the player can act on, and the time he has left as m:ss.
+	every_item_has_a_name_and_every_refusal_a_message = function()
+		for _, item in Merchant.items() do
+			local name = Merchant.displayName(item.id)
+			assert(name ~= item.id and #name > 3, item.id .. " has a Spanish display name, not just its id")
+		end
+		assert(Merchant.displayName("NotAnItem") == "NotAnItem", "an unknown id is shown as it is, never an error")
+		assert(Merchant.displayName(7 :: any) == "?", "and a non-string as a question mark")
+
+		for _, reason in { "closed", "sold_out", "not_enough_coins" } do
+			local notice = Merchant.refusalNotice(reason, "AbyssalLure")
+			assert(notice ~= nil and notice.tone == "warning", reason .. " tells the player in the warning tone")
+			assert(#notice.text < 160 and string.find(notice.text, "%c") == nil, reason .. " is short plain text")
+		end
+		local poor = Merchant.refusalNotice("not_enough_coins", "AbyssalLure")
+		assert(poor ~= nil and string.find(poor.text, "800", 1, true) ~= nil, "the message names the price")
+		for _, reason in { "unknown_item", "corrupt_profile", "unavailable", "stub", 5 :: any } do
+			assert(
+				Merchant.refusalNotice(reason, "AbyssalLure") == nil,
+				tostring(reason) .. " is not the player's to fix"
+			)
+		end
+		local done = Merchant.purchaseNotice("AbyssalLure", 800)
+		assert(string.find(done.text, "Cebo Abisal", 1, true) ~= nil and done.tone == "success", "a purchase says what")
+
+		assert(Merchant.formatRemaining(600) == "10:00", "ten minutes")
+		assert(Merchant.formatRemaining(599.2) == "10:00", "rounded up, so it never shows 0:00 while he is still here")
+		assert(Merchant.formatRemaining(61) == "1:01", "a minute and a second")
+		assert(Merchant.formatRemaining(9) == "0:09", "seconds are padded")
+		assert(Merchant.formatRemaining(0) == "0:00" and Merchant.formatRemaining(-5) == "0:00", "never negative")
+		assert(
+			Merchant.formatRemaining(0 / 0) == "0:00" and Merchant.formatRemaining("x" :: any) == "0:00",
+			"nor a number that is not one"
+		)
+	end,
 }

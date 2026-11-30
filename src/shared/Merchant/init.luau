@@ -201,4 +201,50 @@ function Merchant.items(config: MerchantConfig?): { Item }
 	return list
 end
 
+-- What the player reads: Spanish names for the items of the config. An item added to the config without a name here is
+-- shown by its id (a test fails first, so it is not forgotten).
+local NAMES: { [string]: string } = {
+	AbyssalLure = "Cebo Abisal",
+	SpectralLure = "Cebo Espectral",
+	VoidLure = "Cebo del Vacío",
+}
+
+function Merchant.displayName(itemId: any): string
+	if type(itemId) ~= "string" then
+		return "?"
+	end
+	return NAMES[itemId] or itemId
+end
+
+-- The short message (a toast through the Notice remote) for a refused purchase, or nil for the reasons the player did
+-- nothing to cause and cannot act on (a bad item id, a bad profile, an unusable clock).
+function Merchant.refusalNotice(reason: any, itemId: any): { text: string, tone: string }?
+	local name = Merchant.displayName(itemId)
+	if reason == "closed" then
+		return { text = "El Mercader Fantasma ya se fue del muelle. Vuelve en la próxima hora.", tone = "warning" }
+	elseif reason == "sold_out" then
+		return { text = string.format("%s: se agotó en este servidor.", name), tone = "warning" }
+	elseif reason == "not_enough_coins" then
+		local item = if type(itemId) == "string" then (EventsConfig.merchant :: any).items[itemId] else nil
+		local text = if item ~= nil
+			then string.format("No te alcanzan las monedas para el %s (cuesta $%d).", name, item.price)
+			else "No te alcanzan las monedas."
+		return { text = text, tone = "warning" }
+	end
+	return nil
+end
+
+function Merchant.purchaseNotice(itemId: any, paid: number): { text: string, tone: string }
+	return { text = string.format("Compraste %s por $%d.", Merchant.displayName(itemId), paid), tone = "success" }
+end
+
+-- The time he has left as m:ss, rounded up so it never reads 0:00 while he is still on the dock.
+function Merchant.formatRemaining(seconds: any): string
+	if not isFiniteNumber(seconds) or seconds <= 0 then
+		return "0:00"
+	end
+	local whole = math.ceil(seconds)
+	return string.format("%d:%02d", whole // 60, whole % 60)
+end
+
 return Merchant
