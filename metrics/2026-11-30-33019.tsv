@@ -1,0 +1,8 @@
+# ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
+1795907723	integrate	AS-037	0	-	23985	devmoraless-1	other
+1795907731	status	AS-026	0	-	7633	-	other
+1795907808	review	AS-026	0	-	9125	david-r	other
+1795907814	status	AS-026	0	-	1985	david-r	other
+1795907962	status	AS-026	0	-	5755	david-r	other
+1795907994	review	AS-026	0	-	11456	david-r	other
+1795908043	status	-	0	-	5330	-	other
