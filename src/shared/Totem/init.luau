@@ -1,0 +1,136 @@
+--!strict
+-- The Global Sonar Totem (spec.md, Events; GDD sections 2.C and 4). Pure: the clock is passed in, so Lune tests it with a
+-- clock it moves by hand and TotemService passes the server's. Numbers come from Config/EventsConfig.totem.
+--
+--   local totem = Totem.new(clock)
+--   totem:activate("Ana")            -> endsAt?     starts the buff, or adds one duration to the running one (a product)
+--   totem:buy(profile, "Ana")        -> result      the same, paid with coins: checks first, charges once, then activates
+--   totem:isActive() / :bonuses()    -> what FishingService asks before a roll: { luck, biteSpeed }, fractions
+--   totem:state()                    -> ServerEventState with only the totem field ({} while it is off)
+--
+-- One activation lasts `durationSeconds`; a second one adds another full duration on top and the latest benefactor is the
+-- one announced. `endsAt` is on the clock that was passed in (the server passes Workspace:GetServerTimeNow(), which the
+-- clients share).
+local EventsConfig = require("./Config/EventsConfig")
+
+export type Clock = () -> number
+export type BuyResult = { ok: true, paid: number, endsAt: number } | { ok: false, reason: string }
+export type Bonuses = { luck: number, biteSpeed: number }
+export type State = { totem: { endsAt: number, by: string }? }
+
+local Totem = {}
+Totem.__index = Totem
+
+export type Machine = typeof(setmetatable({} :: { _clock: Clock, _endsAt: number?, _by: string? }, Totem))
+
+-- TO VALIDATE (spec.md, open questions: "the Totem's coin price", a human decides). EventsConfig.totem.coinPrice wins as
+-- soon as someone adds it there; until then this keeps the totem buyable and testable.
+Totem.DEFAULT_COIN_PRICE = 400
+
+Totem.MAX_NAME_LENGTH = 32
+
+local function isFiniteNumber(value: any): boolean
+	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+-- The clock's reading, or nil when it is not a usable number (NaN, infinite, not a number, or a clock that throws).
+local function read(clock: Clock): number?
+	local ok, value = pcall(clock)
+	if not ok or not isFiniteNumber(value) then
+		return nil
+	end
+	return value
+end
+
+-- What it costs in coins: `EventsConfig.totem.coinPrice` when it is a positive finite number, else the default.
+function Totem.coinPrice(): number
+	local configured: any = (EventsConfig.totem :: any).coinPrice
+	if isFiniteNumber(configured) and configured > 0 then
+		return configured
+	end
+	return Totem.DEFAULT_COIN_PRICE
+end
+
+-- The benefactor's name as the chat shows it: plain text, trimmed, at most MAX_NAME_LENGTH characters, never empty.
+function Totem.cleanName(name: any): string?
+	if type(name) ~= "string" then
+		return nil
+	end
+	local trimmed = string.match(name, "^%s*(.-)%s*$") :: string
+	if trimmed == "" then
+		return nil
+	end
+	local length = utf8.len(trimmed)
+	if length == nil then
+		return string.sub(trimmed, 1, Totem.MAX_NAME_LENGTH) -- invalid UTF-8: cut by bytes
+	end
+	if length <= Totem.MAX_NAME_LENGTH then
+		return trimmed
+	end
+	return string.sub(trimmed, 1, utf8.offset(trimmed, Totem.MAX_NAME_LENGTH + 1) - 1)
+end
+
+function Totem.new(clock: Clock): Machine
+	return setmetatable({ _clock = clock, _endsAt = nil, _by = nil }, Totem)
+end
+
+function Totem.isActive(self: Machine): boolean
+	local now = read(self._clock)
+	return now ~= nil and self._endsAt ~= nil and now < self._endsAt
+end
+
+function Totem.bonuses(self: Machine): Bonuses
+	if not self:isActive() then
+		return { luck = 0, biteSpeed = 0 }
+	end
+	return { luck = EventsConfig.totem.luckBonus, biteSpeed = EventsConfig.totem.biteSpeedBonus }
+end
+
+function Totem.state(self: Machine): State
+	if not self:isActive() or self._endsAt == nil or self._by == nil then
+		return {}
+	end
+	return { totem = { endsAt = self._endsAt, by = self._by } }
+end
+
+-- Starts the buff now, or adds one duration to the running one. Returns when it ends, or nil when the name or the clock
+-- is unusable (nothing changes then). The caller has already decided this activation is paid for.
+function Totem.activate(self: Machine, by: any): number?
+	local name = Totem.cleanName(by)
+	local now = read(self._clock)
+	if name == nil or now == nil then
+		return nil
+	end
+	local lasts = EventsConfig.totem.durationSeconds
+	local running = self._endsAt ~= nil and now < self._endsAt
+	local endsAt = if running then (self._endsAt :: number) + lasts else now + lasts
+	self._endsAt = endsAt
+	self._by = name
+	return endsAt
+end
+
+-- Pays for an activation with coins. Every check comes before the first change, so a refusal leaves the profile and the
+-- buff untouched; the profile is charged exactly once.
+function Totem.buy(self: Machine, profile: any, by: any): BuyResult
+	if Totem.cleanName(by) == nil then
+		return { ok = false, reason = "bad_name" }
+	end
+	if type(profile) ~= "table" or not isFiniteNumber(profile.coins) then
+		return { ok = false, reason = "corrupt_profile" }
+	end
+	if read(self._clock) == nil then
+		return { ok = false, reason = "unavailable" }
+	end
+	local price = Totem.coinPrice()
+	if profile.coins < price then
+		return { ok = false, reason = "not_enough_coins" }
+	end
+	local endsAt = self:activate(by)
+	if endsAt == nil then
+		return { ok = false, reason = "unavailable" }
+	end
+	profile.coins -= price
+	return { ok = true, paid = price, endsAt = endsAt }
+end
+
+return Totem

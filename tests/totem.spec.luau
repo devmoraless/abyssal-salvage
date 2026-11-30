@@ -1,0 +1,125 @@
+--!strict
+local Totem = require("../src/shared/Totem")
+local EventsConfig = require("../src/shared/Config/EventsConfig")
+
+local DURATION = EventsConfig.totem.durationSeconds
+
+-- A clock the test moves by hand.
+local function newClock(start: number): (() -> number, (number) -> ())
+	local now = start
+	return function()
+		return now
+	end, function(to: number)
+		now = to
+	end
+end
+
+local function profile(coins: number): any
+	return { coins = coins }
+end
+
+return {
+	activation_buffs_everyone_for_15_minutes = function()
+		local clock, set = newClock(1000)
+		local totem = Totem.new(clock)
+		assert(totem:isActive() == false, "no buff before anyone activates")
+		local none = totem:bonuses()
+		assert(none.luck == 0 and none.biteSpeed == 0, "and no bonus")
+		assert(next(totem:state()) == nil, "and nothing to tell the clients")
+
+		local endsAt = totem:activate("Ana")
+		assert(endsAt == 1000 + DURATION and DURATION == 15 * 60, "one activation lasts 15 minutes")
+		assert(totem:isActive() == true, "the buff is on")
+		local bonus = totem:bonuses()
+		assert(bonus.luck == 0.25 and bonus.biteSpeed == 0.15, "+25 % luck and +15 % bite speed")
+		local state = totem:state()
+		assert(
+			state.totem ~= nil and state.totem.endsAt == endsAt and state.totem.by == "Ana",
+			"clients learn when and who"
+		)
+
+		set(1000 + DURATION - 1)
+		assert(totem:isActive() == true, "still on one second before the end")
+		set(1000 + DURATION)
+		assert(totem:isActive() == false, "off at the end")
+		assert(totem:bonuses().luck == 0, "the bonus goes with it")
+		assert(next(totem:state()) == nil, "and the clients are told it is over")
+	end,
+
+	second_activation_extends_the_buff = function()
+		local clock, set = newClock(0)
+		local totem = Totem.new(clock)
+		totem:activate("Ana")
+		set(300)
+		local endsAt = totem:activate("Beto")
+		assert(endsAt == DURATION * 2, "a second activation adds one duration to the running buff, got " .. endsAt)
+		assert(totem:state().totem.by == "Beto", "the latest benefactor is the one announced")
+		set(DURATION + 100)
+		assert(totem:isActive() == true, "the first fifteen minutes are over but the buff is still on")
+		set(DURATION * 2)
+		assert(totem:isActive() == false, "it ends when the extended time is over")
+		-- After it ended, a new activation starts a fresh one from now.
+		local fresh = totem:activate("Cata")
+		assert(fresh == DURATION * 2 + DURATION, "a new buff starts from the current time, got " .. fresh)
+	end,
+
+	refuses_activation_without_enough_coins = function()
+		local clock = newClock(0)
+		local totem = Totem.new(clock)
+		local price = Totem.coinPrice()
+		assert(price > 0 and price == price and price < math.huge, "the price is a real number")
+		local poor = profile(price - 1)
+		local refused = totem:buy(poor, "Ana")
+		assert(refused.ok == false and refused.reason == "not_enough_coins", "one coin short is refused")
+		assert(poor.coins == price - 1, "and nothing is charged")
+		assert(totem:isActive() == false, "and nothing is buffed")
+
+		local exact = profile(price)
+		local paid = totem:buy(exact, "Ana")
+		assert(paid.ok == true and paid.paid == price, "exactly the price is enough")
+		assert(exact.coins == 0, "it charged once, got " .. exact.coins)
+		assert(totem:isActive() == true, "and the buff is on")
+
+		local rich = profile(price * 3)
+		totem:buy(rich, "Beto")
+		assert(rich.coins == price * 2, "every activation charges once and no more")
+	end,
+
+	a_bad_profile_or_name_never_charges_or_throws = function()
+		local clock = newClock(0)
+		local totem = Totem.new(clock)
+		for _, bad in { 0 / 0, math.huge, -5, "100" :: any } do
+			local p = profile(0)
+			p.coins = bad
+			local result = totem:buy(p, "Ana")
+			assert(result.ok == false, "a corrupt balance (" .. tostring(bad) .. ") cannot buy the totem")
+		end
+		assert(totem:buy(5 :: any, "Ana").ok == false, "not a profile")
+		assert(totem:buy(profile(1e9), 5 :: any).ok == false, "not a name")
+		assert(totem:isActive() == false, "nothing was activated")
+		-- The announced name is plain text, capped, never empty.
+		local long = Totem.cleanName(string.rep("x", 200))
+		assert(#long <= Totem.MAX_NAME_LENGTH and #long > 0, "a long name is capped")
+		assert(Totem.cleanName("") == nil and Totem.cleanName(5 :: any) == nil, "no name, no activation")
+	end,
+
+	an_unusable_clock_never_activates_a_buff = function()
+		local totem = Totem.new(function()
+			return 0 / 0
+		end)
+		assert(totem:activate("Ana") == nil, "a NaN clock cannot start a buff")
+		assert(totem:isActive() == false, "and nothing is on")
+		local broken = Totem.new(function()
+			error("no clock")
+		end)
+		assert(broken:isActive() == false and broken:activate("Ana") == nil, "a clock that throws is not a buff either")
+	end,
+
+	the_product_activation_charges_no_coins_and_extends = function()
+		local clock = newClock(0)
+		local totem = Totem.new(clock)
+		local first = totem:activate("Ana")
+		local second = totem:activate("Ana")
+		assert(first == DURATION and second == DURATION * 2, "a paid product extends exactly like a coin activation")
+	end,
+}
