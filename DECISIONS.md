@@ -39,3 +39,4 @@ Why: a reversible option after 15 min keeps work moving.
 - 1796063940 | AS-022 | none new | Why: -
 - 1796065683 | AS-041 | listeners run under pcall in a thread from an injected spawn (task.spawn in the service), catch notify placed after CatchRevealed and GlobalAnnouncement | Why: PedestalService.refresh can yield while building a trophy; inline would hold the fishing flow
 - 1796065986 | AS-038 | a forced save never joins a write in flight: it waits, then callers waiting together share one later write; inside the 6 s interval it waits (max 30 s total, then busy); overlap with auto-save/leave is left to the store's lock check | Why: true must mean the state at call time is on disk under the lock; a bounded wait suits ProcessReceipt better than a refusal; load/auto-save/leave/BindToClose must not change
+- 1796067201 | AS-027 | Leviathan and Relic approved at the 3-try cap with reservations, listed in their .md files | Why: the cap says report it, not retry forever
