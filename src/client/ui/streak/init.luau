@@ -104,14 +104,14 @@ local function build()
 				name = "Day",
 				parent = panel,
 			})
-			-- The hero: what today pays.
+			-- The hero: what today pays, at the full display size (no auto-shrink: it would make it smaller than the day line).
+			-- Four characters at most ("$500") fit the panel at that size.
 			kit.Label({
 				text = string.format(TEXT.reward, view.reward),
 				size = "display",
 				font = "number",
 				tone = "accent",
 				align = "Center",
-				fit = true,
 				name = "Reward",
 				parent = panel,
 			})
