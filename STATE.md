@@ -1,7 +1,7 @@
 # STATE
 
 Phase: execution
-Updated: 1796068274
+Updated: 1796068403
 AVAILABLE: AS-019 AS-020 AS-024 AS-025 AS-032 AS-042 
 CLAIMED: AS-028 
 BLOCKED: -
@@ -11,18 +11,18 @@ CANCELLED: -
 
 Claims (first 24; status --task ID shows detail):
 AS-027 | REVIEW | devmoraless-2 | until 1796154375
-AS-028 | CLAIMED | devmoraless-5 | until 1796082647
+AS-028 | CLAIMED | devmoraless-5 | until 1796082803
 AS-039 | REVIEW | devmoraless-4 | until 1796154035
 AS-040 | REVIEW | devmoraless-1 | until 1796154051
 AS-043 | REVIEW | devmoraless-3 | until 1796154478
 
 Blockers: BLOCKED tasks; use status --task ID --summary.
 Current decisions (last 5):
-- 1796067201 | AS-027 | Leviathan and Relic approved at the 3-try cap with reservations, listed in their .md files | Why: the cap says report it, not retry forever
 - 1796067567 | AS-040 | Net require replaces the Remotes require on the same line; calls stay in the same Init/Start places | Why: Remotes was read only by the helper's assert; Fis
 - 1796067595 | AS-039 | subscribers get the defaults (0 coins, level 1) at once before the first payload; unchanged update notifies nobody; bad field keeps previous; connection liv
 - 1796067651 | AS-040 | none | Why: none
 - 1796068055 | AS-043 | raw message map (50 keys, 4096 bytes each) cleared on any roster version change; full window plus unknown raw message counts as suppressed only; service kee
+- 1796068403 | AS-028 | ids: Harpoon_1..5 + SellNPC, UpgradeNPC, GlobalTotem (from MapLayout) + MerchantBoat, Crate, Barrel, Crane, LampPost; MapLayout places none of the last five
 
 Global next step: available P0; else review PRs, tests, demo, rehearsal.
 Why: bounded snapshot to resume without rereading history.
