@@ -6,7 +6,8 @@ goes wrong. For the human who publishes. The playtest checklist is [`playtest.md
 Written from the repo on `main` at commit `19bdc52`. What comes from a file in this repo is stated as fact and
 names the file. What describes the Creator Dashboard, Studio or Roblox itself comes from general knowledge and
 is marked **(unverified: check against the current dashboard)**. The repo holds no record that the game has
-been published or that the publish script has been run.
+been published or that the publish script has been run, and the script's upload endpoint is unconfirmed
+(section 2).
 
 ## 1. Who publishes, and what they need
 
@@ -57,15 +58,11 @@ In order, it:
    confirm:` and sends nothing unless you type that exact id (`publish-place: not confirmed, nothing sent.`,
    exit 1).
 4. Runs `mkdir -p build` and `rojo build -o build/game.rbxl`.
-5. Uploads `build/game.rbxl` to `https://apis.roblox.com/assets/v1/assets/<place id>` with the key, then asks
-   for the operation's result every 2 s, for up to 2 minutes.
+5. Uploads `build/game.rbxl` with `PATCH https://apis.roblox.com/assets/v1/assets/<place id>` and the key, then
+   asks for the operation's result every 2 s, 60 times (2 minutes).
 6. On success prints
    `PUBLISHED place <id> revision <rev> (published=true). Check it on a phone before telling anyone.`
    (`published=false` with `--save`) and exits 0.
-
-Its failures all exit 1: `publish-place: unexpected answer: …` (the upload was not accepted),
-`publish-place: failed: …` (Roblox reported an error) and `publish-place: still processing after 2 min: …`
-(look at the place's version history before trying again).
 
 Three things follow from how it works:
 
@@ -76,6 +73,68 @@ Three things follow from how it works:
   start. Anything edited by hand inside the place in Studio is gone after the next publish.
 - **Write down the revision it prints**, with the commit and the time. That is what you go back to in a
   rollback.
+
+### Every way it can stop
+
+The script starts with `set -eu` (line 8), so it also stops at the first command that fails, with **that
+command's** exit code and output. Only some stops print a line that starts with `publish-place:`.
+
+| Script line | Cause | Exit code | What you see |
+|---|---|---|---|
+| 10 | an argument other than `--live` or `--save` | 2 | `Usage: scripts/publish-place.sh [--live] [--save]` |
+| 11–12 | `UAK_AGENT` is set, or the directory has an agent's `.uak-env` and `UAK_HUMAN` is not set | 3 | `publish-place: publishing is a human step (AGENTS.md 1.3). A human runs it with UAK_HUMAN=<name>.` |
+| 14 | `ROBLOX_API_KEY` is unset or empty | 1 | a line from bash, not from the script: `scripts/publish-place.sh: line 14: ROBLOX_API_KEY: set ROBLOX_API_KEY (never commit it)` |
+| 15 or 18 | the place id is unset or empty (`ROBLOX_LIVE_PLACE_ID` with `--live`, else `ROBLOX_TEST_PLACE_ID`) | 1 | the same kind of bash line, ending `set ROBLOX_LIVE_PLACE_ID` or `set ROBLOX_TEST_PLACE_ID` |
+| 17 | `--live` and what you typed is not the place id | 1 | `publish-place: not confirmed, nothing sent.` |
+| 17 | `--live` and there is no input to read (no terminal) | 1 | nothing after the prompt: `read` fails and `set -e` stops the script |
+| 19 | `mkdir -p build` fails | mkdir's code | mkdir's own error |
+| 20 | `rojo build` fails | rojo's code | rojo's own output, no `publish-place:` line. If `rojo` is not on the PATH: bash's "command not found" and exit 127 |
+| 21–24 | the upload `curl` fails: Roblox answers with an HTTP error (a bad key, a wrong endpoint), or there is no network | curl's code; 22 for an HTTP error | **only curl's one-line error**, no `publish-place:` line. The response body, which would say why, is lost: it goes into a variable and the script stops before using it |
+| 26 | the upload was accepted but the answer has no `"path": "operations/…"` | 1 | `publish-place: unexpected answer: <the answer>` |
+| 28 | a status request fails at the network level | curl's code | curl's one-line error, no `publish-place:` line. The upload had already been accepted: check the place's version history |
+| 30 | the operation finished with an `"error"` | 1 | `publish-place: failed: <the answer>` |
+| 36 | 60 status requests without `"done": true` | 1 | `publish-place: still processing after 2 min: <operation path>`; check the place's version history before trying again |
+| 32 | success | 0 | `PUBLISHED place <id> revision <rev> (published=<true or false>). Check it on a phone before telling anyone.` |
+
+Notes on the table:
+
+- Line 21 runs `curl -sS --fail-with-body` inside `resp=$(…)`. That curl exits 22 on an HTTP status of 400 or
+  more, and prints a line of the form `curl: (22) The requested URL returned error: <status>` **(unverified:
+  the code and the wording are curl's documented behavior, not seen in a run of this script)**.
+- The status request on line 28 has no `--fail`, so an HTTP error there does not stop the script: it keeps
+  asking and ends on line 36.
+- Up to and including line 20 nothing has been sent to Roblox.
+
+### The upload endpoint is unconfirmed
+
+Line 21 of the script uploads with:
+
+```text
+curl -sS --fail-with-body -X PATCH "https://apis.roblox.com/assets/v1/assets/$place"
+```
+
+and line 28 reads the result from `https://apis.roblox.com/assets/v1/$op`. The script's header (line 7) names
+its source as `create.roblox.com/docs/cloud/guides/usage-place-publishing`.
+
+From general knowledge, the documented Open Cloud route for publishing a place version is a different one:
+`POST https://apis.roblox.com/universes/v1/{universeId}/places/{placeId}/versions?versionType=Published` (or
+`Saved`), with the place file as the request body and an API key that is allowed to write that universe's
+places. The script has no universe id anywhere. **(unverified: check against the current Open Cloud
+documentation)**
+
+Neither route is known to work: the repo holds no record of a run of the script, and neither route was
+called while writing this runbook. If the script's route is wrong, the likely first symptom is the row for
+lines 21–24 above: curl's HTTP error line, exit code 22, and no `publish-place:` message.
+
+### If the script fails
+
+- Keep what it printed and its exit code (`echo $?` right after). Do not paste the key anywhere.
+- Fixing the script is not part of this runbook: it is a follow-up for the owner (blocker 3 in section 3).
+- **No other way to publish is documented.** `plan.md` §Rollout and rollback and `CLAUDE.md` §Human-only
+  actions name only this script, run by a human. The plan's "Nobody publishes from Studio. Saving the place
+  is fine; publishing stays a human step." is one of its rules for agents using the Studio MCP
+  (`plan.md` §Studio MCP); no file says how a human would publish without the script. This runbook does not
+  suggest a fallback: the owner decides whether the release waits for the script to be fixed.
 
 ## 3. Before a release
 
@@ -122,8 +181,13 @@ Do these in order. Stop at the first one that fails.
 2. **The playtest has never been run.** The tasks so far were verified by Lune tests and by reading the code.
    A few agents looked at single screens in Studio during their own tasks, but the repo holds no record of the
    whole game being played end to end with two players and a phone.
-3. **The publish script has no recorded run.** Treat the first publish to the test place as its test. If it
-   answers `publish-place: unexpected answer`, stop and file a task with the message (without the key).
+3. **The publish script has no recorded run, and its upload endpoint is unconfirmed** (section 2). Follow-up
+   for the owner, outside this task: confirm or fix the publish endpoint in `scripts/publish-place.sh`; it
+   should also print the response body on an HTTP error. The first run ever must be a publish to the test
+   place. Until one has succeeded and is recorded in section 10, there is no proven way to publish to the
+   live place or to roll back from Git (section 7, option B). If the first run stops without `PUBLISHED`,
+   find its row in "Every way it can stop" (a wrong endpoint shows as curl's error line and exit 22, with no
+   `publish-place:` message), keep the output without the key, and file a task.
 4. **Placeholders in `.uak/PROJECT.md`:** both place ids, CODEOWNERS and the on-call person.
 5. **Spec criteria that are not built**, listed in `playtest.md` as GAP: the Ghost Merchant, trading, a way to
    carry a catch, the AI models (one sample, not plugged in), the Anomaly Radar's display, the sonar sound ids.
@@ -140,6 +204,12 @@ fills the ids in by PR.
 
 ## 4. Publish to the test place
 
+> **The script is unproven.** `scripts/publish-place.sh` has no recorded run, and its upload endpoint is
+> unconfirmed (section 2, "The upload endpoint is unconfirmed"). The first run ever must be this one, against
+> the **test** place. Expect it may fail: a wrong endpoint shows as curl's HTTP error line and exit code 22,
+> with no `publish-place:` message. When a test publish first succeeds, record it in section 10; until that
+> line is filled in, do not rely on the script for a live publish or a rollback.
+
 Every merge to `main` goes to the test place (`plan.md` §Rollout and rollback).
 
 1. In your checkout of `main`, clean tree (section 3, step 1).
@@ -155,19 +225,30 @@ Every merge to `main` goes to the test place (`plan.md` §Rollout and rollback).
    bash scripts/publish-place.sh
    ```
 
-4. Expect `PUBLISHED place <id> revision <rev> (published=true). …`. Write down the revision and the commit.
-5. Do the checks in section 6.
+4. Expect `PUBLISHED place <id> revision <rev> (published=true). …`. Write down the revision and the commit. If
+   this is the script's first success, fill in the first line of section 10.
+5. If it stops without `PUBLISHED`: run `echo $?` at once, find the row in section 2, "Every way it can stop",
+   and follow "If the script fails". Nothing reached players: this is the test place.
+6. Do the checks in section 6.
 
 **Publishing from CI instead (opt-in, not enabled).**
 [`.github/workflows/roblox-publish-test.yml.example`](../.github/workflows/roblox-publish-test.yml.example)
 publishes the test place on every push to `main`, never the live place. To enable it, a human adds the repo
 secrets `ROBLOX_API_KEY` and `ROBLOX_TEST_PLACE_ID` and renames the file to `roblox-publish-test.yml`. Before
-that, fix its Rojo version: it downloads `v7.4.4` while `rokit.toml` pins 7.7.1.
+that, fix its Rojo version: it downloads `v7.4.4` while `rokit.toml` pins 7.7.1. It runs this same unproven
+script: do not enable it before a test publish by hand has succeeded.
 
 ## 5. Publish to the live place
 
+> **The script is unproven.** `scripts/publish-place.sh` has no recorded run, and its upload endpoint is
+> unconfirmed (section 2). Its first run ever must be against the test place (section 4), never this one. Do
+> not run `--live` until section 10 records a successful test publish. If the script cannot publish on
+> release day, no other way is documented in this repo (section 2, "If the script fails"): the release waits,
+> or the owner decides.
+
 Only for a release: the tag exists, the CHANGELOG has its entry, and the playtest passed on the test place
-with this same commit.
+with this same commit. The test place gets its builds only from this script, so if section 10 has no recorded
+successful test publish, stop here.
 
 1. Check out the release tag in your checkout: `git switch --detach v<X.Y.Z>`. Clean tree.
 2. Set the key and the place id:
@@ -186,7 +267,11 @@ with this same commit.
    read the id it shows, then type it.
 5. Expect `PUBLISHED place <id> revision <rev> (published=true). …`. Write down: the tag, the revision, the time,
    and the revision that was live before (your note from the previous release).
-6. Do the checks in section 6, on a phone first.
+6. If it stops without `PUBLISHED`: run `echo $?` at once and find the row in section 2, "Every way it can
+   stop". Up to script line 20 nothing was sent. From line 21 on, look at the live place's version history
+   before anything else to see whether a new version exists **(unverified: check against the current
+   dashboard)**, and do not simply run it again.
+7. Do the checks in section 6, on a phone first.
 
 Servers that were already running may keep the old build until they close **(unverified: check against the
 current dashboard whether servers must be restarted or migrated to the new version, and how)**.
@@ -218,6 +303,11 @@ and ships as its own small PR and publish.
 
 First read "When a rollback is not safe" below. Then use one of the two ways.
 
+**Which one during an incident:** option A does not use the publish script, so until the script has a
+recorded successful run (section 10) it is the one to reach for. Option B depends on that script, which is
+unproven. Option A's own steps are dashboard steps this repo cannot confirm; find the page once, calmly,
+before the first live release, not during an incident.
+
 ### A. From the place's version history
 
 This is the plan's method (`plan.md` §Rollout and rollback): republish the previous place version.
@@ -231,6 +321,11 @@ This is the plan's method (`plan.md` §Rollout and rollback): republish the prev
 
 ### B. From Git
 
+> **The script is unproven.** This option runs `scripts/publish-place.sh --live`, which has no recorded run
+> and an unconfirmed upload endpoint (section 2). Do not rely on it in an incident until section 10 records a
+> successful test publish; use option A. An incident is the wrong moment for the script's first run: if its
+> endpoint is wrong it stops with curl's HTTP error line and exit code 22, and the bad build stays live.
+
 The place is built only from this repo, so publishing an older commit gives the same game as that older
 version. It creates a new version with the old code.
 
@@ -239,7 +334,8 @@ git switch --detach v<previous X.Y.Z>
 bash scripts/publish-place.sh --live
 ```
 
-Then do the checks in section 6, and write down the new revision.
+If it stops without `PUBLISHED`, go to option A. Then do the checks in section 6, and write down the new
+revision.
 
 Either way, afterwards: note in the CHANGELOG what was rolled back and why, and open a task for the fix.
 
@@ -357,9 +453,10 @@ fix PR; they never publish.
 The message is `We could not load your data, so we kept you out to protect it. Please rejoin in a minute.`
 The reason is in the server log line `[DataService] could not load <id> (<reason>)`:
 
-- `locked`: another server still holds the profile. A join waits about 15 s for it (5 tries, 3 s apart). A
-  lock left by a crashed server is taken over after 10 minutes. One player: tell them to wait 10 minutes. Many
-  players at once: servers are crashing; read the `[ServerError]` lines and the crash rate.
+- `locked`: another server still holds the profile. A join tries 6 times with a 3 s wait between tries
+  (5 waits, about 15 s in all). A lock left by a crashed server is taken over after 10 minutes. One player:
+  tell them to wait 10 minutes. Many players at once: servers are crashing; read the `[ServerError]` lines
+  and the crash rate.
 - `unreadable` right after a rollback: the profile was written by a newer build (section 7). Publish a build
   that reads that version.
 - `datastore`: the DataStore kept failing after 5 tries. Check Roblox's status; nothing was written.
@@ -429,6 +526,11 @@ change; the client only asks.
   pasted into a task as they are.
 
 ## 10. Release record
+
+**First successful run of `scripts/publish-place.sh`:** not yet. When it happens, replace this line with the
+date, the commit, the place (test) and the revision it printed, and say whether the endpoint in the script
+was the one that worked or had to be changed. The "unproven script" notes in sections 4, 5 and 7 apply until
+then.
 
 Keep one line per publish, in the CHANGELOG or the release notes:
 

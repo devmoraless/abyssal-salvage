@@ -390,8 +390,9 @@ Use a setup that saves: Studio with API access on, or the published test place.
 - [ ] 15.1 `[NFR-3]` Earn coins, upgrade the harpoon, keep two fish. Leave and join again → the same coins,
   harpoon level and fish (open the sell shop to see them).
 - [ ] 15.2 `[NFR-3]` Sell a fish and, within a few seconds, stop the server (Studio's Stop; on the test place,
-  shut the server down) → on the next join the coins include that sale. The server Output must not show
-  `[DataService] shutdown save for <id> FAILED`.
+  shut the server down **(unverified: how to shut down one server of a published place is not in this repo;
+  check against the current dashboard)**) → on the next join the coins include that sale. The server Output
+  must not show `[DataService] shutdown save for <id> FAILED`.
 - [ ] 15.3 `[NFR-3]` Play for 3 minutes and read the server Output → no line `[DataService] auto-save for <id>
   failed` (the auto-save runs every 60 s).
 - [ ] 15.4 `[NFR-3]` **RISK** Two servers of the published test place (unverified: how to get a second server
@@ -451,7 +452,7 @@ Screenshots that exist: `docs/screens/AS-004/` has the HUD at both sizes, simula
 
 | Criterion | Why not | Where it is checked instead |
 |---|---|---|
-| `[FISH-5]` early, missing or repeated extraction is rejected and flagged | an honest client cannot send one | `lune run tests fishing`: `rejects_extraction_before_2_seconds`, `rejects_extraction_without_a_bite`; item 4.8 checks honest play is never flagged |
+| `[FISH-5]` early, missing or repeated extraction is rejected and flagged | an honest client cannot send one | `lune run tests fishing`: `rejects_extraction_before_2_seconds`, `rejects_extraction_without_a_bite` (the same case also asserts the repeated one, `tests/fishing.spec.luau` lines 223 to 226: "a second extraction for the same bite is refused"); item 4.8 checks honest play is never flagged |
 | `[FISH-3]` only the difficulty reaches the client | needs a network inspector | `lune run tests fishing`: `bite_sends_only_difficulty` |
 | `[RNG-1]` rarity weights, uniform weight, mutations 64/22/10/4 | needs thousands of catches | `lune run tests rng`: `mutation_rates_match_64_22_10_4_over_many_rolls`, `weight_stays_inside_the_species_range`, `only_rolls_species_of_the_zone` |
 | `[RNG-2]` Crimson Tide ×2.5, event-only species | same | `lune run tests rng`: `crimson_tide_multiplies_mutation_odds_by_2_5`, `event_only_species_roll_only_during_the_tide` |
