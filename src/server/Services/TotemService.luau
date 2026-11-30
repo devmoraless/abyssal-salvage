@@ -6,7 +6,9 @@
 --   isActive() -> boolean                     bonuses() -> { luck, biteSpeed }
 --   getState() -> { totem = { endsAt, by }? } the totem field of ServerEventState
 --   activateByProduct(name) -> endsAt?        the GlobalTotemBoost Developer Product (MonetizationService, after the
---                                             purchase is granted); it starts or extends the buff exactly like coins
+--                                             purchase is granted); it starts or extends the buff exactly like coins.
+--                                             It returns nil when it applied nothing (no usable name): the caller must
+--                                             then NOT report the purchase as granted, or the buyer pays for no buff
 -- FishingService already asks `deps.EventService.isTotemActive()`; EventService forwards to this service (see the request
 -- in the PR). The client sends nothing but "activate" (ActivateTotem, no arguments); who pays, how much and for how long is
 -- decided here, and the server measures that the player is at the totem.
@@ -37,6 +39,9 @@ local eventService: any
 local limiter: RateLimit.Limiter
 local stateChanged: RemoteEvent
 local rippling = false
+local lastRequest: { [number]: number } = {} -- UserId -> os.clock() of their last accepted request
+local DEBOUNCE_SECONDS = 2
+local HOLD_SECONDS = 1 -- hold the prompt this long: a stray tap must not spend the player's coins
 
 -- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
 local function getEvent(name: string): RemoteEvent
@@ -139,7 +144,7 @@ local function startRipples()
 	rippling = true
 	task.spawn(function()
 		while totem:isActive() do
-			ripple()
+			pcall(ripple) -- a visual that fails must not end the loop, or the "buff is over" message would never go out
 			task.wait(RIPPLE_EVERY_SECONDS)
 		end
 		rippling = false
@@ -189,6 +194,13 @@ local function request(player: Player)
 	if player.Parent == nil or not limiter:allow(player.UserId, "ActivateTotem") then
 		return
 	end
+	-- The prompt and the remote are two ways in to the same paid action: one press must never charge twice.
+	local now = os.clock()
+	local last = lastRequest[player.UserId]
+	if last ~= nil and now - last < DEBOUNCE_SECONDS then
+		return
+	end
+	lastRequest[player.UserId] = now
 	if not isNear(player) then
 		return
 	end
@@ -236,7 +248,14 @@ function TotemService.Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		limiter:forget(player.UserId)
+		lastRequest[player.UserId] = nil
 	end)
+	-- MapLayout builds the prompt with no hold time; make the paid action need a short hold.
+	local model = totemModel()
+	local prompt = if model then model:FindFirstChildWhichIsA("ProximityPrompt", true) else nil
+	if prompt then
+		prompt.HoldDuration = HOLD_SECONDS
+	end
 end
 
 return TotemService

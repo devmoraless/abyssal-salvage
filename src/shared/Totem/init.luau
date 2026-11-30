@@ -56,7 +56,9 @@ function Totem.cleanName(name: any): string?
 	if type(name) ~= "string" then
 		return nil
 	end
-	local trimmed = string.match(name, "^%s*(.-)%s*$") :: string
+	-- Control characters (newlines, escapes) and the characters rich text uses (< > &) never reach the chat.
+	local plain = string.gsub(name, "[%c<>&]", "")
+	local trimmed = string.match(plain, "^%s*(.-)%s*$") :: string
 	if trimmed == "" then
 		return nil
 	end

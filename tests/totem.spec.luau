@@ -122,4 +122,17 @@ return {
 		local second = totem:activate("Ana")
 		assert(first == DURATION and second == DURATION * 2, "a paid product extends exactly like a coin activation")
 	end,
+
+	the_announced_name_has_no_control_characters_or_markup = function()
+		assert(Totem.cleanName("Ana\nBeto") == "AnaBeto", "a newline is dropped")
+		assert(Totem.cleanName("<b>Ana</b>") == "bAna/b", "markup characters are dropped, the text stays")
+		assert(Totem.cleanName("A&B") == "AB", "an ampersand is dropped")
+		assert(Totem.cleanName("\0\1\2") == nil, "a name made only of control characters is no name")
+		assert(Totem.cleanName("  Ana  ") == "Ana", "padding is trimmed")
+		assert(Totem.cleanName("Ana\27[31m") == "Ana[31m", "an escape character is dropped")
+		local clock = newClock(0)
+		local totem = Totem.new(clock)
+		assert(totem:activate("<>\n") == nil, "an activation with an unusable name does nothing")
+		assert(totem:isActive() == false, "and nothing is on")
+	end,
 }
