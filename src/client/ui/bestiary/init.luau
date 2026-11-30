@@ -9,6 +9,7 @@
 -- name, rarity or record. Recipe: list. Hero: the record of the selected species. Built only from the UI kit and the Theme.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Theme = require(Shared:WaitForChild("Theme"))
@@ -23,7 +24,8 @@ local TEXT = {
 	empty = "Aún no has capturado nada.",
 	record = "%.1f kg",
 	noRecord = "Sin récord",
-	detail = "%d capturas · %s",
+	detailOne = "%d captura · %s",
+	detailMany = "%d capturas · %s",
 	noMutations = "sin mutaciones",
 	rowSeen = "%s  x%d",
 	loading = "Cargando…",
@@ -33,6 +35,7 @@ local PANEL_WIDTH = 300
 local PANEL_TOP = 0.2 -- of the screen height
 local CHROME_HEIGHT = 226 -- design px of the panel that is not the list: title, hero, close button and padding
 local ROW_STEP = Theme.touchTarget + Theme.spacing.xs
+local NO_TOUCH_KEEP_CLEAR = 0.1 -- of the screen height kept free at the bottom when there is no touch screen
 
 local BestiaryScreen = {}
 
@@ -47,9 +50,11 @@ local refreshing = false
 local function listHeight(): number
 	local viewportHeight = workspace.CurrentCamera.ViewportSize.Y
 	local scale = Kit.scaleFor(viewportHeight, Theme)
-	local clearTop = viewportHeight * (1 - Theme.hud.keepClearBottom) / scale
+	-- Only a touch screen has the thumbstick and jump button to keep clear; with a mouse the list may use more height.
+	local clearFraction = if UserInputService.TouchEnabled then Theme.hud.keepClearBottom else NO_TOUCH_KEEP_CLEAR
+	local clearTop = viewportHeight * (1 - clearFraction) / scale
 	local panelTop = viewportHeight * PANEL_TOP / scale
-	local rows = math.clamp(math.floor((clearTop - panelTop - CHROME_HEIGHT) / ROW_STEP), 2, 6)
+	local rows = math.clamp(math.floor((clearTop - panelTop - CHROME_HEIGHT) / ROW_STEP), 2, 8)
 	return rows * ROW_STEP
 end
 
@@ -98,7 +103,7 @@ local function build()
 			then table.concat(selected.foundMutations, ", ")
 			else TEXT.noMutations
 		kit.Label({
-			text = string.format(TEXT.detail, hero.count, found),
+			text = string.format(if hero.count == 1 then TEXT.detailOne else TEXT.detailMany, hero.count, found),
 			size = "small",
 			align = "Center",
 			fit = true,
