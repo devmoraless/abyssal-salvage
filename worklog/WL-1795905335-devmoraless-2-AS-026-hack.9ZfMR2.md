@@ -1,12 +1,12 @@
 # worklog/WL-1795905335-devmoraless-2-AS-026-hack.9ZfMR2.md · AS-026
 
 ## Live summary
-- Done: PR 21 open: loader, STYLE, prompts, approved LanternFish, 2 screenshots
+- Done: lune run tests meshloader exit 0 (14 passed); full gate green · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log)
 - Decision: kind field added; rojo names Generated.<group> correctly; art self-judged
 - Why: plan.md lacks kind; human asked to add it
 - Failing: none
 - Commands: lune run tests meshloader; bash .uak/bin/smoke
-- Next: Wait for review of SHA b8f6f55; meanwhile review AS-037 (PR 19)
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/21; run .uak/bin/smoke
 
 ## History
 - 1795905335 | CLAIMED | devmoraless-2 | claim; next: write `docs/art/STYLE.md`, then generate the LanternFish through the Studio MCP and record its IDs | Harness: unknown | Model: unknown
@@ -15,3 +15,4 @@
 - 1795907090 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/21; evidence: lune run tests meshloader exit 0 (9 passed); smoke PRODUCT_PASS; selene+stylua+rojo build ok; 2 screenshots in docs/screens/AS-026 · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
 - 1795907110 | REVIEW | devmoraless-2 | checkpoint; next: Wait for review of SHA b8f6f55; meanwhile review AS-037 (PR 19) | Harness: unknown | Model: unknown
 - 1795907983 | REVIEW | david-r | review; reject; SHA b8f6f55f06e0446ea9acf839eb77d25950c062b6; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1796049021 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/21; evidence: lune run tests meshloader exit 0 (14 passed); full gate green · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
