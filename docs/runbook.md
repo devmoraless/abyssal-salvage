@@ -132,8 +132,8 @@ Do these in order. Stop at the first one that fails.
    player-visible text is Spanish.
 7. **Numbers marked TO VALIDATE in the code** (inventory cap 30, pedestal tip 5 coins
    per 60 s, streak rewards, bite delay 3 to 9 s, minigame speeds, title thresholds, the sell formula, the
-   tide's fog and tint) and the open questions at the end of the spec have no human answer recorded. (The totem's price, 300 coins, is
-   also marked TO VALIDATE, with a note that a human chose it.)
+   tide's fog and tint) and the open questions at the end of the spec have no human answer recorded. (The
+   totem's price, 300 coins, is also marked TO VALIDATE, with a note that a human chose it.)
 
 Game Pass ids are also 0. That blocks nothing: the passes simply do nothing until a human creates them and
 fills the ids in by PR.
