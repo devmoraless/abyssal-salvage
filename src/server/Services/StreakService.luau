@@ -11,7 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RateLimit = require(Shared:WaitForChild("RateLimit"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 local Streak = require(Shared:WaitForChild("Streak"))
 
 local StreakService = {}
@@ -22,32 +22,14 @@ local RATE_LIMITS = { ClaimDailyStreak = { calls = 3, window = 10 } }
 local dataService: any
 local limiter: RateLimit.Limiter
 
--- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
-end
-
 local function pushView(player: Player, profile: any)
-	getEvent("StreakUpdated"):FireClient(player, Streak.view(profile.streak, os.time()))
+	Net.getEvent(ReplicatedStorage, Instance.new, "StreakUpdated")
+		:FireClient(player, Streak.view(profile.streak, os.time()))
 end
 
 local function notice(player: Player, message: { text: string, tone: string }?)
 	if message then
-		getEvent("Notice"):FireClient(player, message)
+		Net.getEvent(ReplicatedStorage, Instance.new, "Notice"):FireClient(player, message)
 	end
 end
 
@@ -75,13 +57,13 @@ end
 function StreakService.Init(deps: any)
 	dataService = deps.DataService
 	limiter = RateLimit.new(RATE_LIMITS, os.clock)
-	getEvent("ClaimDailyStreak")
-	getEvent("StreakUpdated")
-	getEvent("Notice")
+	Net.getEvent(ReplicatedStorage, Instance.new, "ClaimDailyStreak")
+	Net.getEvent(ReplicatedStorage, Instance.new, "StreakUpdated")
+	Net.getEvent(ReplicatedStorage, Instance.new, "Notice")
 end
 
 function StreakService.Start()
-	getEvent("ClaimDailyStreak").OnServerEvent:Connect(onClaim)
+	Net.getEvent(ReplicatedStorage, Instance.new, "ClaimDailyStreak").OnServerEvent:Connect(onClaim)
 	-- A player who joins on a new UTC day is offered that day's reward at once.
 	dataService.onLoaded(function(player: Player, profile: any)
 		pushView(player, profile)

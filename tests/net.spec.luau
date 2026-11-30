@@ -2,6 +2,7 @@
 -- The one place that creates the remotes (plan.md, Contracts: the server creates them, the client waits for them).
 -- Net is pure: the root (ReplicatedStorage in the engine) and the constructor (Instance.new) are passed in, so these
 -- tests run it over real Instances from @lune/roblox. The services that call it cannot be loaded by Lune.
+local fs = require("@lune/fs")
 local roblox = require("@lune/roblox")
 local Net = require("../src/shared/Net")
 local Remotes = require("../src/shared/Remotes")
@@ -281,6 +282,190 @@ function cases.takes_the_declaration_as_an_optional_fourth_argument()
 	refused(function()
 		return Net.getEvent(root, new, "Alias", { events = { Alias = "Ping" }, functions = {} })
 	end)
+end
+
+-- AS-040: Net is the only code that creates a remote. The services cannot be loaded by Lune, so this reads their
+-- source text (paths from the repository root, the working directory of `lune run tests`, as in fishing.spec).
+local SERVICES_DIR = "src/server/Services"
+local REMOTE_CLASSES = { "RemoteEvent", "RemoteFunction", "UnreliableRemoteEvent" }
+local HELPER_NAMES = { "getEvent", "getFunction", "getRemote" }
+local REMOTE_USES = { "OnServerEvent", "OnServerInvoke", "FireClient", "FireAllClients", "InvokeClient" }
+local QUOTE = "[\"'`]"
+
+-- The source with every comment removed (line comments and --[[ ]] / --[=[ ]=] blocks) and every line break kept, so
+-- a line number in the result is the line number in the file. Strings stay: the class names live in them.
+local function withoutComments(source: string): string
+	local out: { string } = {}
+	local i, n = 1, #source
+	while i <= n do
+		local c = string.sub(source, i, i)
+		local blockLevel = if c == "-" then string.match(source, "^%-%-%[(=*)%[", i) else nil
+		local longLevel = if c == "[" then string.match(source, "^%[(=*)%[", i) else nil
+		if blockLevel then
+			local _, last = string.find(source, "]" .. blockLevel .. "]", i, true)
+			local stop = last or n
+			for _ in string.gmatch(string.sub(source, i, stop), "\n") do
+				table.insert(out, "\n")
+			end
+			i = stop + 1
+		elseif c == "-" and string.sub(source, i, i + 1) == "--" then
+			i = string.find(source, "\n", i, true) or n + 1
+		elseif c == '"' or c == "'" or c == "`" then
+			local j = i + 1
+			while j <= n do
+				local d = string.sub(source, j, j)
+				if d == "\\" then
+					j += 2
+				elseif d == c or d == "\n" then
+					break
+				else
+					j += 1
+				end
+			end
+			table.insert(out, string.sub(source, i, j))
+			i = j + 1
+		elseif longLevel then
+			local _, last = string.find(source, "]" .. longLevel .. "]", i, true)
+			local stop = last or n
+			table.insert(out, string.sub(source, i, stop))
+			i = stop + 1
+		else
+			table.insert(out, c)
+			i += 1
+		end
+	end
+	return table.concat(out)
+end
+
+-- Every way a service source gets a remote without Net, as "line N: what". Empty when the file is clean.
+--   1. Instance.new with a remote class written as a literal (any quote, with or without parentheses);
+--   2. a folder named "Remotes" (`.Name = "Remotes"`): Net owns that folder;
+--   3. a local helper called getEvent, getFunction or getRemote: the call is Net.getEvent(ReplicatedStorage,
+--      Instance.new, name), written where the remote is needed;
+--   4. a file that listens to or fires a remote and never calls Net.getEvent or Net.getFunction.
+-- Limits of a text check: a class name that reaches Instance.new through a variable or a concatenation, a remote
+-- cloned from another Instance and a constructor hidden behind an alias (`local new = Instance.new`) are not seen;
+-- rule 4 still catches a file that does any of these without calling Net at all. Comments are ignored, and
+-- Net.getEvent(ReplicatedStorage, Instance.new, name) is not a finding: it passes Instance.new with no class.
+local function remotesMadeWithoutNet(source: string): { string }
+	local found: { string } = {}
+	local code = withoutComments(source)
+	local usesNet = string.find(code, "Net%.getEvent") ~= nil or string.find(code, "Net%.getFunction") ~= nil
+	local lineNumber = 0
+	local reportedUse = false
+	for line in string.gmatch(code .. "\n", "(.-)\r?\n") do
+		lineNumber += 1
+		for _, className in REMOTE_CLASSES do
+			if string.find(line, "Instance%.new%s*%(?%s*" .. QUOTE .. className .. QUOTE) then
+				table.insert(found, `line {lineNumber}: creates a {className} itself`)
+			end
+		end
+		if string.find(line, "%.Name%s*=%s*" .. QUOTE .. "Remotes" .. QUOTE) then
+			table.insert(found, `line {lineNumber}: names a folder Remotes itself`)
+		end
+		for _, helper in HELPER_NAMES do
+			if
+				string.find(line, "function%s+" .. helper .. "%s*[%(<]")
+				or string.find(line, "local%s+" .. helper .. "%s*[=:]")
+			then
+				table.insert(found, `line {lineNumber}: has a local {helper} helper`)
+			end
+		end
+		if not usesNet and not reportedUse then
+			for _, use in REMOTE_USES do
+				if string.find(line, use, 1, true) then
+					table.insert(found, `line {lineNumber}: uses {use} and never calls Net.getEvent or Net.getFunction`)
+					reportedUse = true
+					break
+				end
+			end
+		end
+	end
+	return found
+end
+
+function cases.no_service_creates_a_remote_by_itself()
+	assert(fs.isDir(SERVICES_DIR), SERVICES_DIR .. " must be readable: run the tests from the repository root")
+	local names: { string } = {}
+	for _, name in fs.readDir(SERVICES_DIR) do
+		if string.match(name, "%.luau$") then
+			table.insert(names, name)
+		end
+	end
+	table.sort(names)
+	assert(#names >= 10, "expected the services under " .. SERVICES_DIR .. ", read only " .. #names .. " files")
+	local problems: { string } = {}
+	local throughNet = 0
+	for _, name in names do
+		local source = fs.readFile(SERVICES_DIR .. "/" .. name)
+		if string.find(withoutComments(source), "Net%.get") then
+			throughNet += 1
+		end
+		for _, finding in remotesMadeWithoutNet(source) do
+			table.insert(problems, SERVICES_DIR .. "/" .. name .. " " .. finding)
+		end
+	end
+	-- error(message, 0), not assert: a message that carries a position is cut near 500 characters, and every file
+	-- and line has to reach the reader.
+	if #problems > 0 then
+		error(
+			"assertion failed: "
+				.. #problems
+				.. " places get a remote without Net (use Net.getEvent(ReplicatedStorage, Instance.new, name)):\n  "
+				.. table.concat(problems, "\n  "),
+			0
+		)
+	end
+	-- The scan read real service code: remotes do go through Net.
+	assert(throughNet > 0, "no service under " .. SERVICES_DIR .. " calls Net: the scan did not read the real services")
+end
+
+-- The check above is only as good as its patterns: each way of making a remote is caught, on its line, and what
+-- is allowed (comments, the Net call, other Instances) is not.
+function cases.the_source_check_catches_each_way_and_ignores_comments()
+	local function expect(source: string, wanted: { string })
+		local got = table.concat(remotesMadeWithoutNet(source), " | ")
+		local want = table.concat(wanted, " | ")
+		if got ~= want then
+			error("assertion failed: for\n" .. source .. "\nexpected [" .. want .. "], got [" .. got .. "]", 0)
+		end
+	end
+	local net = "local e = Net.getEvent(ReplicatedStorage, Instance.new, name)\n"
+	expect(net .. 'local r = Instance.new("RemoteEvent")', { "line 2: creates a RemoteEvent itself" })
+	expect(net .. "\n\nlocal r = Instance.new('RemoteFunction')", { "line 4: creates a RemoteFunction itself" })
+	expect(
+		net .. 'local r = Instance.new "UnreliableRemoteEvent"',
+		{ "line 2: creates a UnreliableRemoteEvent itself" }
+	)
+	expect(net .. 'local r = Instance.new( "RemoteEvent", folder )', { "line 2: creates a RemoteEvent itself" })
+	expect(net .. "local r = Instance.new(`RemoteFunction`)", { "line 2: creates a RemoteFunction itself" })
+	expect(net .. 'folder.Name = "Remotes"', { "line 2: names a folder Remotes itself" })
+	expect(net .. "local function getEvent(name: string): RemoteEvent\nend", { "line 2: has a local getEvent helper" })
+	expect(net .. "local getFunction = function() end", { "line 2: has a local getFunction helper" })
+	expect(
+		"local remote = ReplicatedStorage.Remotes.SellAll\nremote.OnServerEvent:Connect(onSellAll)",
+		{ "line 2: uses OnServerEvent and never calls Net.getEvent or Net.getFunction" }
+	)
+	expect("-- Net.getEvent is how it should be done\nremote:FireAllClients(1)\nremote:FireClient(p)", {
+		"line 2: uses FireAllClients and never calls Net.getEvent or Net.getFunction",
+	})
+	-- A block comment hides nothing after it and keeps the line numbers.
+	expect(net .. '--[[ old:\nInstance.new("RemoteEvent")\n]] local r = Instance.new("RemoteEvent")', {
+		"line 4: creates a RemoteEvent itself",
+	})
+	-- Allowed.
+	expect(net, {})
+	expect(net .. 'Net.getEvent(ReplicatedStorage, Instance.new, "SellAll").OnServerEvent:Connect(onSellAll)', {})
+	expect('local ok, e = pcall(Net.getEvent, ReplicatedStorage, Instance.new, "ProfileUpdated")\ne:FireClient(p)', {})
+	expect('Net.getFunction(ReplicatedStorage, Instance.new, "GetBestiary").OnServerInvoke = onInvoke', {})
+	expect(net .. '-- Instance.new("RemoteEvent") was here\nlocal x = 1 -- folder.Name = "Remotes"', {})
+	expect(net .. '--[=[\nInstance.new("RemoteFunction")\nlocal function getEvent() end\n]=]', {})
+	expect(
+		net .. 'local part = Instance.new("Part")\nlocal folder = Instance.new("Folder")\nfolder.Name = "Trophies"',
+		{}
+	)
+	expect(net .. 'local Remotes = require(Shared:WaitForChild("Remotes"))\nprint("-- not a comment")', {})
+	expect("local function getTitle(player: Player): string?\nend\nfunction Service.getEventState() end", {})
 end
 
 return cases

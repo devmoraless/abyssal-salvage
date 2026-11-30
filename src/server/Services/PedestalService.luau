@@ -20,7 +20,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared:WaitForChild("Assets"))
 local Pedestals = require(Shared:WaitForChild("Pedestals"))
 local RateLimit = require(Shared:WaitForChild("RateLimit"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 local Showcase = require(Shared:WaitForChild("Showcase"))
 local Theme = require(Shared:WaitForChild("Theme"))
 
@@ -50,25 +50,6 @@ local dataService: any
 local board: Pedestals.Board
 local limiter: RateLimit.Limiter
 local slots: { [number]: Slot } = {}
-
--- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
-end
 
 -- Removes the trophy and the sign of a pedestal and offers it again.
 local function clearDisplay(index: number)
@@ -383,8 +364,8 @@ function PedestalService.Init(deps: any)
 	dataService = deps.DataService
 	board = Pedestals.new(os.clock)
 	limiter = RateLimit.new(Pedestals.RATE_LIMITS, os.clock)
-	getEvent("ClaimPedestal")
-	getEvent("ReleasePedestal")
+	Net.getEvent(ReplicatedStorage, Instance.new, "ClaimPedestal")
+	Net.getEvent(ReplicatedStorage, Instance.new, "ReleasePedestal")
 end
 
 function PedestalService.Start()
@@ -398,8 +379,8 @@ function PedestalService.Start()
 			warn(string.format("[PedestalService] Pedestal_%d is missing from the map", index))
 		end
 	end
-	getEvent("ClaimPedestal").OnServerEvent:Connect(onClaim)
-	getEvent("ReleasePedestal").OnServerEvent:Connect(onRelease)
+	Net.getEvent(ReplicatedStorage, Instance.new, "ClaimPedestal").OnServerEvent:Connect(onClaim)
+	Net.getEvent(ReplicatedStorage, Instance.new, "ReleasePedestal").OnServerEvent:Connect(onRelease)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	task.spawn(function()
 		while true do
