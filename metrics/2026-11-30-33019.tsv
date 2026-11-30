@@ -8,6 +8,7 @@
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 # ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
+# ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
 1795907723	integrate	AS-037	0	-	23985	devmoraless-1	other
 1795907731	status	AS-026	0	-	7633	-	other
 1795907808	review	AS-026	0	-	9125	david-r	other
@@ -98,3 +99,27 @@
 1796056953	msg	-	0	-	8002	devmoraless-4	claude-code
 1796056966	integrate	AS-026	0	-	23977	devmoraless-3	other
 1796056977	status	AS-036	0	-	8696	-	other
+1796057021	msg	-	0	-	15511	devmoraless-4	claude-code
+1796057042	status	AS-036	0	-	6572	-	other
+1796057048	status	AS-036	0	-	2165	-	other
+1796057122	status	AS-036	0	-	6112	-	other
+1796057148	claim	AS-036	0	-	16939	devmoraless-3	other
+1796057151	inbox	-	0	-	2679	devmoraless-3	other
+1796057170	done	AS-012	0	-	42578	devmoraless-4	claude-code
+1796057179	checkpoint	AS-012	0	-	9043	devmoraless-4	claude-code
+1796057234	red	AS-036	0	-	1093	devmoraless-3	other
+1796057363	inbox	-	0	-	2823	devmoraless-3	other
+1796057373	msg	-	0	-	8372	devmoraless-3	other
+1796057378	status	-	0	-	7132	-	claude-code
+1796057380	inbox	-	0	-	2832	devmoraless-3	other
+1796057386	next	-	1	-	6916	-	claude-code
+1796057397	inbox	-	0	-	9912	devmoraless-3	other
+1796057405	done	AS-026	3	no-claim	6096	devmoraless-2	claude-code
+1796057429	claim	AS-015	0	-	16510	devmoraless-2	claude-code
+1796057432	inbox	-	0	-	2754	devmoraless-2	claude-code
+1796057450	status	AS-026	0	-	7601	-	claude-code
+1796057466	done	AS-036	0	-	24522	devmoraless-3	other
+1796057486	checkpoint	AS-036	0	-	13049	devmoraless-3	other
+1796057489	status	AS-036	1	-	2024	devmoraless-3	other
+1796057527	red	AS-015	0	-	1314	devmoraless-2	claude-code
+1796057588	review	AS-036	0	-	9684	david-r	other
