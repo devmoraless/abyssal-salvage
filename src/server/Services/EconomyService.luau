@@ -13,7 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Economy = require(Shared:WaitForChild("Economy"))
 local RateLimit = require(Shared:WaitForChild("RateLimit"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 
 local EconomyService = {}
 EconomyService.Priority = 30 -- after DataService (0) and ShowcaseService (20)
@@ -22,34 +22,16 @@ local dataService: any
 local showcaseService: any
 local limiter: RateLimit.Limiter
 
--- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
-end
-
 -- Sends the player what changed: the shop's own view (backpack, prices, next upgrade) through ShopUpdated, and the coins
 -- and harpoon level the HUD shows through the one producer of ProfileUpdated when it exists (DataService.push, AS-036).
 -- Without it (that task not merged yet) a minimal ProfileUpdated with just those two fields goes out, never the backpack.
 local function push(player: Player, profile: any)
-	getEvent("ShopUpdated"):FireClient(player, Economy.snapshot(profile))
+	Net.getEvent(ReplicatedStorage, Instance.new, "ShopUpdated"):FireClient(player, Economy.snapshot(profile))
 	if type(dataService.push) == "function" then
 		dataService.push(player)
 	else
-		getEvent("ProfileUpdated"):FireClient(player, Economy.profileFields(profile))
+		Net.getEvent(ReplicatedStorage, Instance.new, "ProfileUpdated")
+			:FireClient(player, Economy.profileFields(profile))
 	end
 end
 
@@ -147,16 +129,16 @@ function EconomyService.Init(deps: any)
 	showcaseService = deps.ShowcaseService
 	limiter = RateLimit.new(Economy.RATE_LIMITS, os.clock)
 	for name in Economy.RATE_LIMITS do
-		getEvent(name)
+		Net.getEvent(ReplicatedStorage, Instance.new, name)
 	end
-	getEvent("ProfileUpdated")
-	getEvent("ShopUpdated")
+	Net.getEvent(ReplicatedStorage, Instance.new, "ProfileUpdated")
+	Net.getEvent(ReplicatedStorage, Instance.new, "ShopUpdated")
 end
 
 function EconomyService.Start()
-	getEvent("SellCatch").OnServerEvent:Connect(onSellCatch)
-	getEvent("SellAll").OnServerEvent:Connect(onSellAll)
-	getEvent("UpgradeHarpoon").OnServerEvent:Connect(onUpgrade)
+	Net.getEvent(ReplicatedStorage, Instance.new, "SellCatch").OnServerEvent:Connect(onSellCatch)
+	Net.getEvent(ReplicatedStorage, Instance.new, "SellAll").OnServerEvent:Connect(onSellAll)
+	Net.getEvent(ReplicatedStorage, Instance.new, "UpgradeHarpoon").OnServerEvent:Connect(onUpgrade)
 	ProximityPromptService.PromptTriggered:Connect(onPromptTriggered)
 	-- The HUD and the shop start from the real numbers, not from zeros.
 	dataService.onLoaded(function(player: Player, profile: any)

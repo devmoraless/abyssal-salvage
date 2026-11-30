@@ -17,7 +17,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Events = require(Shared:WaitForChild("Events"))
 local Atmosphere = require(Shared:WaitForChild("Events"):WaitForChild("Atmosphere"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 local Theme = require(Shared:WaitForChild("Theme"))
 
 local EventService = {}
@@ -33,25 +33,6 @@ local totemService: any -- deps.TotemService, never required directly
 
 local function clock(): number
 	return Workspace:GetServerTimeNow()
-end
-
--- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
 end
 
 -- Everything the clients should know: the Crimson Tide this service owns plus the Global Totem TotemService owns.
@@ -111,7 +92,7 @@ function EventService.Init(deps: any)
 			return Instance.new("ColorCorrectionEffect")
 		end,
 	})
-	stateChanged = getEvent("EventStateChanged")
+	stateChanged = Net.getEvent(ReplicatedStorage, Instance.new, "EventStateChanged")
 end
 
 function EventService.Start()
