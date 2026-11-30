@@ -14,6 +14,13 @@ export type UpgradeResult = { ok: true, level: number, cost: number } | { ok: fa
 
 local Economy = {}
 
+-- Per-player budgets for the three remotes (RateLimit): a human taps a sell button a few times, never hundreds.
+Economy.RATE_LIMITS = {
+	SellCatch = { calls = 12, window = 10 },
+	SellAll = { calls = 3, window = 10 },
+	UpgradeHarpoon = { calls = 3, window = 10 },
+} :: { [string]: { calls: number, window: number } }
+
 local function isFiniteNumber(value: any): boolean
 	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
@@ -123,6 +130,47 @@ function Economy.upgrade(profile: any): UpgradeResult
 	profile.coins -= check.cost
 	profile.harpoonLevel = check.nextLevel
 	return { ok = true, level = check.nextLevel, cost = check.cost }
+end
+
+-- What the shop shows (the ProfileUpdated payload): coins, harpoon level, the backpack with each fish's price as the
+-- server computes it, the total of a "sell all", and the next upgrade (nil at the top). A corrupt profile gives an empty
+-- snapshot rather than an error.
+function Economy.snapshot(profile: any)
+	local inventory: { { id: string, speciesId: string, kg: number, mutationId: string, price: number } } = {}
+	local total = 0
+	local coins = 0
+	local level = 1
+	if type(profile) == "table" then
+		if isFiniteNumber(profile.coins) then
+			coins = profile.coins
+		end
+		if isFiniteNumber(profile.harpoonLevel) then
+			level = profile.harpoonLevel
+		end
+		if type(profile.inventory) == "table" then
+			for _, owned in profile.inventory do
+				if type(owned) == "table" and type(owned.id) == "string" then
+					local price = Economy.price(owned)
+					total += price
+					table.insert(inventory, {
+						id = owned.id,
+						speciesId = owned.speciesId,
+						kg = owned.kg,
+						mutationId = owned.mutationId,
+						price = price,
+					})
+				end
+			end
+		end
+	end
+	local nextHarpoon = EquipmentConfig.harpoons[level + 1]
+	return {
+		coins = coins,
+		harpoonLevel = level,
+		inventory = inventory,
+		total = total,
+		nextUpgrade = if nextHarpoon then { level = nextHarpoon.level, cost = nextHarpoon.cost } else nil,
+	}
 end
 
 return Economy

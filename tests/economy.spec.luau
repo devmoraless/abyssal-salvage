@@ -2,6 +2,7 @@
 local Economy = require("../src/shared/Economy")
 local Fishing = require("../src/shared/Fishing")
 local Profile = require("../src/shared/Profile")
+local Remotes = require("../src/shared/Remotes")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
 local EquipmentConfig = require("../src/shared/Config/EquipmentConfig")
 local MutationsConfig = require("../src/shared/Config/MutationsConfig")
@@ -194,5 +195,42 @@ return {
 		local noCoins = Profile.default()
 		noCoins.coins = 0 / 0
 		assert(Economy.upgrade(noCoins).ok == false, "a NaN balance cannot buy anything")
+	end,
+
+	the_snapshot_lists_the_backpack_with_server_prices_and_the_next_upgrade = function()
+		local a = fish("a", "LanternFish", meanKg("LanternFish"), "Normal")
+		local profile = profileWith(a)
+		profile.coins = 40
+		local snap = Economy.snapshot(profile)
+		assert(snap.coins == 40 and snap.harpoonLevel == 1, "coins and level")
+		assert(#snap.inventory == 1 and snap.inventory[1].id == "a", "one fish listed")
+		assert(snap.inventory[1].price == Economy.price(a), "its price is the server's, not the fish's value field")
+		assert(snap.total == Economy.price(a), "the sell total is the sum of the prices")
+		assert(
+			snap.nextUpgrade ~= nil
+				and snap.nextUpgrade.level == 2
+				and snap.nextUpgrade.cost == EquipmentConfig.harpoons[2].cost,
+			"next upgrade"
+		)
+		profile.harpoonLevel = 5
+		assert(Economy.snapshot(profile).nextUpgrade == nil, "no next upgrade at the top")
+		local broken = Economy.snapshot({ coins = 5 } :: any)
+		assert(
+			broken.coins == 5 and #broken.inventory == 0 and broken.total == 0,
+			"a profile without an inventory lists nothing"
+		)
+		local garbage = Economy.snapshot(7 :: any)
+		assert(
+			garbage.coins == 0 and garbage.harpoonLevel == 1 and #garbage.inventory == 0,
+			"garbage gives an empty snapshot"
+		)
+	end,
+
+	every_economy_remote_has_a_rate_limit = function()
+		for _, name in { "SellCatch", "SellAll", "UpgradeHarpoon" } do
+			local budget = Economy.RATE_LIMITS[name]
+			assert(budget ~= nil and budget.calls > 0 and budget.window > 0, name .. " has a budget")
+			assert(Remotes.events[name] == name, name .. " is a declared remote")
+		end
 	end,
 }
