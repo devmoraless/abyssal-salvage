@@ -1,7 +1,7 @@
 # STATE
 
 Phase: execution
-Updated: 1796049805
+Updated: 1796049832
 AVAILABLE: AS-012 AS-015 AS-016 AS-017 AS-018 AS-019 AS-020 AS-021 AS-022 AS-024 AS-025 AS-027 AS-028 AS-032 AS-036 
 CLAIMED: AS-009 
 BLOCKED: -
@@ -12,15 +12,15 @@ CANCELLED: -
 Claims (first 24; status --task ID shows detail):
 AS-009 | CLAIMED | devmoraless-1 | until 1796063614
 AS-026 | REVIEW | devmoraless-2 | until 1796135421
-AS-033 | REVIEW | devmoraless-3 | until 1796136205
+AS-033 | REVIEW | devmoraless-3 | until 1796136232
 
 Blockers: BLOCKED tasks; use status --task ID --summary.
 Current decisions (last 5):
-- 1795906560 | AS-026 | baseScale 2, holdOffset {0,1.5,0} first guess, triangle count unmeasured | Why: STYLE.md asks ~3 studs; carry pose is checked in AS-027
 - 1795907048 | AS-013 | Profile fetched with DataService.get(player) each tick, never held; profile records trusted, report() checked against CreaturesConfig minKg..maxKg (the rang
 - 1795907060 | AS-011 | best trophy = heaviest fish in inventory; one pedestal each; claim needs integer index 1..12 and server distance <= 16 studs; tip only with a trophy up, one
 - 1795907110 | AS-026 | kind field added; rojo names Generated.<group> correctly; art self-judged | Why: plan.md lacks kind; human asked to add it
 - 1796049214 | AS-009 | audio ids live in Feedback.audioIds (Paths has no Config/); beam is {palette,key} so Theme stays the only color owner | Why: keeps Lune-testable and design-
+- 1796049832 | AS-033 | server side only, no waitForEvent; declaration is an optional fourth argument defaulting to Remotes.luau; wrong-class children and a non-Folder Remotes are 
 
 Global next step: available P0; else review PRs, tests, demo, rehearsal.
 Why: bounded snapshot to resume without rereading history.
