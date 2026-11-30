@@ -6,10 +6,11 @@
 - Why: status in this game is weight; spec says tip while the trophy stays there; schedule advances before paying so a tip is never paid twice
 - Failing: none; heredocs over 8 KB were cut once, file rewritten in two parts
 - Commands: lune run tests pedestals; selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl; bash .uak/bin/smoke; bash .uak/bin/design-lint
-- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/22; run .uak/bin/smoke
+- Next: Integrated in main: 2e4cd91b7eae99ff854cc6ca9c55360a30bac0df (recorded by devmoraless-4)
 
 ## History
 - 1795906428 | CLAIMED | devmoraless-4 | claim; next: write the claim/release rules in `tests/pedestals.spec.luau` | Harness: unknown | Model: unknown
 - 1795907060 | CLAIMED | devmoraless-4 | checkpoint; next: Wait for review of SHA f4de622; service needs a Studio playtest and security-reviewer | Harness: unknown | Model: unknown
 - 1795907125 | REVIEW | devmoraless-4 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/22; evidence: lune run tests pedestals exit 0 (19 passed); selene src && stylua --check src tests && lune run tests && rojo build -o build/game.rbxl exit 0 (157 passed); bash .uak/bin/smoke PRODUCT_PASS; smoke --affected exit 0; design-lint PASS; luau-lsp analyze clean on both new files. PedestalService not playtested (no Studio): read and type-checked only. Criteria 1-3 rules covered by tests; engine wiring pending playtest · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 3afe744: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
 - 1795907486 | REVIEW | david-r | review; approve; SHA f4de6220931f2820cc88f03f8dcfe06dc7c0e968; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1796049327 | INTEGRATED | devmoraless-4 | integrate; recorded by devmoraless-4; PR https://github.com/devmoraless/abyssal-salvage/pull/22; merged 2e4cd91b7eae99ff854cc6ca9c55360a30bac0df; proof ancestry | Harness: unknown | Model: unknown
