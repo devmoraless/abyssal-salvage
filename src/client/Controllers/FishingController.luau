@@ -6,9 +6,11 @@
 --   idle --click/tap on water--> waiting --BiteTriggered--> tension --progress 100 %--> submitted --CatchRevealed--> idle
 --   waiting --CastRefused { reason }--> idle, with the reason shown (AS-035); the 14 s timeout stays as the fallback
 --
--- Input: MouseButton1, a touch or Space hold the bar up during the tension. The pure rules are src/shared/Minigame; the
--- screen is src/client/ui/minigame; the catch card and the sounds are AS-009 (this controller only goes back to idle when
--- CatchRevealed arrives).
+-- Input: MouseButton1, a touch or Space hold the bar up during the tension. Space is bound with ContextActionService
+-- above the default controls for the tension only (AS-037), because the jump binding marks it as processed. The pure
+-- rules are src/shared/Minigame; the screen is src/client/ui/minigame; the catch card and the sounds are AS-009 (this
+-- controller only goes back to idle when CatchRevealed arrives).
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -28,7 +30,12 @@ local HudStrings = require(ui:WaitForChild("hud"):WaitForChild("Strings"))
 
 local WAIT_TIMEOUT_SECONDS = 14 -- the server's bite delay is at most 9 s, plus its retries
 local SUBMIT_TIMEOUT_SECONDS = 8 -- how long to wait for CatchRevealed before giving up
-local CAST_COOLDOWN_SECONDS = 1.5 -- the server allows 4 casts per 10 s; stay well under it
+-- Seconds between the end of a cast and the next RequestCast, derived from the server's budgets (4 casts per 10 s
+-- gives 2.75 s): a refusal comes back in about 0.1 s, so this alone keeps an honest player who keeps clicking under the
+-- rate limit, whose drop is silent. Every way back to idle waits at least this (AS-037).
+local CAST_COOLDOWN_SECONDS = Cast.cooldownSeconds(Fishing.RATE_LIMITS)
+local SPACE_ACTION = "FishingHoldSpace"
+local SPACE_HOLD = "space" -- the key of the Space bar in `holds` (the pointer inputs use their InputObject)
 local RAY_LENGTH = 600
 
 -- Player-visible text, in Spanish.
@@ -53,6 +60,7 @@ local harpoonLevel = 1
 local holds: { [any]: boolean } = {}
 local line: { Instance } = {}
 local castTier: number? = nil -- the DepthTier of the zone of the last cast, to explain a refusal
+local spaceBound = false
 
 local function clearLine()
 	for _, instance in line do
@@ -96,11 +104,46 @@ local function drawLine(root: BasePart, position: Vector3)
 	table.insert(line, hand)
 end
 
--- Back to idle: hide the screen, remove the line, forget the held inputs. `recastIn` is the seconds before the next cast:
--- the short cooldown that keeps a double click from casting twice, or the server's cooldown after giving up a bite.
+-- The Space bar during the tension. The default controls bind Space to the jump with ContextActionService, which sinks
+-- it: UserInputService then reports it as processed and the handler below never saw it. Bound here at a higher
+-- priority, the minigame gets it first and sinks it, so the character does not jump while reeling.
+local function onSpace(_action: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
+	if phase ~= "tension" then
+		return Enum.ContextActionResult.Pass -- not ours: let the jump have it
+	end
+	holds[SPACE_HOLD] = if state == Enum.UserInputState.Begin then true else nil
+	return Enum.ContextActionResult.Sink
+end
+
+local function bindSpace()
+	if spaceBound then
+		return
+	end
+	spaceBound = true
+	ContextActionService:BindActionAtPriority(
+		SPACE_ACTION,
+		onSpace,
+		false, -- no touch button: on a phone the bar is held with a touch
+		Enum.ContextActionPriority.High.Value,
+		Enum.KeyCode.Space
+	)
+end
+
+local function unbindSpace()
+	if not spaceBound then
+		return
+	end
+	spaceBound = false
+	ContextActionService:UnbindAction(SPACE_ACTION)
+end
+
+-- Back to idle: hide the screen, remove the line, forget the held inputs, give Space back to the jump. Every way out of
+-- a cast ends here (catch, cancel, timeout, death, refusal). `recastIn` is the seconds before the next cast: the cast
+-- cooldown, or the server's cooldown after giving up a bite.
 local function reset(recastIn: number)
 	phase = "idle"
 	game = nil
+	unbindSpace()
 	table.clear(holds)
 	clearLine()
 	MinigameScreen.hide()
@@ -191,6 +234,7 @@ local function onBite(payload: any)
 	game = Minigame.new({ difficulty = payload.difficulty, visorBonus = visorBonus(), random = Random.new() })
 	table.clear(holds) -- what was held before the bite (the cast click) does not count
 	phase = "tension"
+	bindSpace()
 	MinigameScreen.showTension(cancel)
 	MinigameScreen.render(game)
 end
@@ -236,6 +280,7 @@ local function onFrame(dt: number)
 		MinigameScreen.render(game)
 		if game.done then
 			phase = "submitted"
+			unbindSpace() -- the tension is over: Space jumps again
 			deadline = os.clock() + SUBMIT_TIMEOUT_SECONDS
 			MinigameScreen.hide()
 			events.SubmitExtraction:FireServer() -- the server accepts it only 2.0 s or more after the bite
@@ -247,11 +292,10 @@ local function onFrame(dt: number)
 	end
 end
 
+-- The pointer inputs: they cast from idle and hold the bar during the tension. Space is not here: see onSpace.
 local function isHoldInput(input: InputObject): boolean
 	local kind = input.UserInputType
-	return kind == Enum.UserInputType.MouseButton1
-		or kind == Enum.UserInputType.Touch
-		or input.KeyCode == Enum.KeyCode.Space
+	return kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch
 end
 
 local function setup()
