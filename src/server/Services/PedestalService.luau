@@ -341,22 +341,32 @@ local function pay(tip: Pedestals.Tip)
 end
 
 -- Every TICK_SECONDS: follow each owner's best fish, then pay the tips that are due.
+-- Each pedestal and each tip is protected on its own: one broken pedestal (a model that failed, a profile in a bad
+-- state) is warned and the other eleven still follow their owners and pay their tips.
 local function step()
 	for index = 1, Pedestals.COUNT do
-		local userId = board:ownerOf(index)
-		if userId then
-			local player = Players:GetPlayerByUserId(userId)
-			if player then
-				PedestalService.refresh(player)
-			else
-				-- PlayerRemoving already frees it; this only catches an owner the event somehow missed.
-				board:leave(userId)
-				clearDisplay(index)
+		local ok, problem = pcall(function()
+			local userId = board:ownerOf(index)
+			if userId then
+				local player = Players:GetPlayerByUserId(userId)
+				if player then
+					PedestalService.refresh(player)
+				else
+					-- PlayerRemoving already frees it; this only catches an owner the event somehow missed.
+					board:leave(userId)
+					clearDisplay(index)
+				end
 			end
+		end)
+		if not ok then
+			warn(string.format("[PedestalService] pedestal %d failed: %s", index, tostring(problem)))
 		end
 	end
 	for _, tip in board:collectTips() do
-		pay(tip)
+		local ok, problem = pcall(pay, tip)
+		if not ok then
+			warn("[PedestalService] paying a tip failed: " .. tostring(problem))
+		end
 	end
 end
 

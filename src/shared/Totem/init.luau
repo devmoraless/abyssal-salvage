@@ -183,4 +183,31 @@ function Totem.buy(self: Machine, profile: any, by: any): BuyResult
 	return { ok = true, paid = price, endsAt = endsAt }
 end
 
+-- Tells everyone an activation happened, protected: `tell(name)` is glue (a remote, a chat message, a visual) and may
+-- throw. The activation is already applied and paid for by then, so a throw is warned and swallowed, never raised: a
+-- raise would make the caller answer "not processed" and the retry would grant the same payment twice.
+function Totem.announce(tell: (name: string) -> (), name: string, warn: ((message: string) -> ())?)
+	local ok, problem = pcall(tell, name)
+	if not ok and warn ~= nil then
+		pcall(warn, string.format("[Totem] the announcement for %s failed: %s", name, tostring(problem)))
+	end
+end
+
+-- The Developer Product path in the order that matters: apply first, then tell. Returns what `activate` returns (nil
+-- when nothing was applied; then nothing is announced). `tell` receives the cleaned benefactor name and cannot make
+-- this throw or undo what was applied.
+function Totem.activateThenTell(
+	self: Machine,
+	by: any,
+	tell: (name: string) -> (),
+	warn: ((message: string) -> ())?
+): number?
+	local endsAt = self:activate(by)
+	local name = Totem.cleanName(by)
+	if endsAt ~= nil and name ~= nil then
+		Totem.announce(tell, name, warn)
+	end
+	return endsAt
+end
+
 return Totem

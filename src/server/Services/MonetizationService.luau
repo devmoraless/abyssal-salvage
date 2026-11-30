@@ -179,6 +179,17 @@ function MonetizationService.Init(deps: any)
 end
 
 function MonetizationService.Start()
+	-- A product on sale with no way to confirm a save can never be granted: say so now, by name, so it shows before a
+	-- player pays and not at the first receipt (saveNow keeps its own warning for that receipt).
+	local hasSave = dataService ~= nil and type(dataService.save) == "function"
+	for _, name in Purchases.unsellable(MonetizationConfig.products, hasSave) do
+		warn(
+			string.format(
+				"[MonetizationService] %s is on sale but DataService.save(player) does not exist: its receipts will not be granted until it does",
+				name
+			)
+		)
+	end
 	MarketplaceService.ProcessReceipt = processReceipt
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(onPassPurchaseFinished)
 	Players.PlayerAdded:Connect(checkPasses)

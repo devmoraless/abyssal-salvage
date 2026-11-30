@@ -208,4 +208,73 @@ return {
 			)
 		end
 	end,
+
+	-- AS-042: the product is paid, the buff is on, and only then is everyone told. If telling throws (a remote, a chat
+	-- filter), the activation must stand and the caller must still hear "extended", or ProcessReceipt answers
+	-- NotProcessedYet and Roblox's retry grants a second 15 minutes for one payment.
+	an_announcement_that_fails_does_not_undo_or_repeat_the_activation = function()
+		local clock = newClock(1000)
+		local totem = Totem.new(clock)
+		local told: { string } = {}
+		local warnings: { string } = {}
+		local function warn(message: string)
+			table.insert(warnings, message)
+		end
+
+		local endsAt = totem:activateThenTell("  Ana<b> ", function(name: string)
+			table.insert(told, name)
+			error("announcement down")
+		end, warn)
+		assert(endsAt == 1000 + DURATION, "the caller still gets when it ends, got " .. tostring(endsAt))
+		assert(totem:isActive() == true, "the buff stays on")
+		local state = totem:state()
+		assert(
+			state.totem ~= nil and state.totem.endsAt == 1000 + DURATION and state.totem.by == "Anab",
+			"one duration and the cleaned benefactor, not two durations"
+		)
+		assert(#told == 1 and told[1] == "Anab", "the announcement was tried once, with the cleaned name")
+		assert(
+			#warnings == 1 and string.find(warnings[1], "announcement down", 1, true) ~= nil,
+			"and the failure was warned once with its reason"
+		)
+
+		-- A refused activation (an unusable name) applies nothing and announces nothing.
+		local refused = totem:activateThenTell("<>", function(name: string)
+			table.insert(told, name)
+		end, warn)
+		assert(refused == nil and #told == 1, "no activation, no announcement")
+
+		-- A buff already at its limit refuses too: nil, not announced.
+		local full = Totem.new(clock)
+		for _ = 1, 4 do
+			assert(full:activate("Ana") ~= nil, "the first four fit in one hour")
+		end
+		local announced = 0
+		local overflow = full:activateThenTell("Ana", function()
+			announced += 1
+		end, warn)
+		assert(overflow == nil and announced == 0, "a full buff is refused and nothing is announced")
+
+		-- With no warn function given, a failing announcement still cannot throw.
+		local quiet = Totem.new(clock)
+		local ok, result = pcall(function()
+			return quiet:activateThenTell("Beto", function()
+				error("boom")
+			end)
+		end)
+		assert(ok and result == 1000 + DURATION, "a missing warn function never makes the call throw")
+
+		-- The coin path announces the same way: a throwing announcement is warned, never raised.
+		local coinWarnings = 0
+		Totem.announce(
+			function()
+				error("chat down")
+			end,
+			"Ana",
+			function()
+				coinWarnings += 1
+			end
+		)
+		assert(coinWarnings == 1, "Totem.announce warns instead of throwing")
+	end,
 }
