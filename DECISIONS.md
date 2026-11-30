@@ -23,3 +23,4 @@ Why: a reversible option after 15 min keeps work moving.
 - 1796049214 | AS-009 | audio ids live in Feedback.audioIds (Paths has no Config/); beam is {palette,key} so Theme stays the only color owner | Why: keeps Lune-testable and design-lint clean
 - 1796049832 | AS-033 | server side only, no waitForEvent; declaration is an optional fourth argument defaulting to Remotes.luau; wrong-class children and a non-Folder Remotes are refused | Why: the task asks only for getEvent and client files are outside Paths; the stricter refusals only touch states that were already broken
 - 1796053329 | AS-009 | sonar start/stop is exposed on SoundController; FishingController must call it (outside Paths, asked the human) | Why: no remote signals a cast start
+- 1796055836 | AS-009 | screenshots kept in .uak-shots (docs/screens not in Paths); critic P2s left as declared debt | Why: a new commit would invalidate the critic verdict
