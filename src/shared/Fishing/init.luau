@@ -381,4 +381,134 @@ function Fishing.recastCooldownAfterRefusal(reason: any, base: number): number
 	return base
 end
 
+-- AS-041. Who is told about a fishing event. The machine above knows nothing of this: FishingService calls
+-- notify() after a cast was accepted and after a catch was stored in the profile, and what it tells is:
+--
+--   "cast"    AnalyticsService.step(player, "first_cast")
+--   "catch"   AnalyticsService.step(player, "first_catch")   the funnel first: it is the cheapest and never yields
+--             LeaderboardService.report(player, fish)        then the board, with the fish as it was stored
+--             PedestalService.refresh(player)                last: it may build a trophy model, which can yield
+--
+-- Each listener is looked up in `deps` at the moment of the event (so a fake, or a service that lands later, is
+-- found), is skipped when the service or the function is not there, and runs inside a pcall in the thread `spawn`
+-- gives it. FishingService injects task.spawn: the listener starts at once, and if it yields (the pedestal does)
+-- the fishing flow goes on without waiting for it. Without `spawn` the call is inline, which is what Lune tests
+-- need for plain listeners. A listener's error never leaves notify(), never stops the next listener and is never an
+-- answer to the player: it is added to the report and warned about once per listener name. The warning carries no
+-- detail on purpose: an error's text may name a player (PROJECT.md principle 1).
+export type NotifyReport = {
+	told: { string }, -- listeners that were called, in order
+	skipped: { string }, -- listeners that are not in `deps` (no service, or no such function)
+	failed: { string }, -- listeners that threw; one that throws after yielding is added when it happens
+}
+export type NotifierConfig = {
+	spawn: ((run: () -> ()) -> any)?, -- task.spawn in the engine; nil runs each listener inline
+	warn: ((message: string) -> ())?, -- warn in the engine; nil stays silent
+}
+export type Notifier = { notify: (deps: any, event: any, player: any, fish: any?) -> NotifyReport }
+type Listener = { name: string, service: string, method: string, args: (player: any, fish: any) -> ...any }
+
+local LISTENERS: { [string]: { Listener } } = {
+	cast = {
+		{
+			name = "AnalyticsService.step",
+			service = "AnalyticsService",
+			method = "step",
+			args = function(player: any, _fish: any): ...any
+				return player, "first_cast"
+			end,
+		},
+	},
+	catch = {
+		{
+			name = "AnalyticsService.step",
+			service = "AnalyticsService",
+			method = "step",
+			args = function(player: any, _fish: any): ...any
+				return player, "first_catch"
+			end,
+		},
+		{
+			name = "LeaderboardService.report",
+			service = "LeaderboardService",
+			method = "report",
+			args = function(player: any, fish: any): ...any
+				return player, fish
+			end,
+		},
+		{
+			name = "PedestalService.refresh",
+			service = "PedestalService",
+			method = "refresh",
+			args = function(player: any, _fish: any): ...any
+				return player
+			end,
+		},
+	},
+}
+
+-- The names above per event, in the order they are told. For tests and for readers; notify() does not use it.
+Fishing.LISTENER_ORDER = {} :: { [string]: { string } }
+for event, list in LISTENERS do
+	local names = {}
+	for i, listener in list do
+		names[i] = listener.name
+	end
+	Fishing.LISTENER_ORDER[event] = table.freeze(names)
+end
+table.freeze(Fishing.LISTENER_ORDER)
+
+local function inline(run: () -> ())
+	run()
+end
+
+function Fishing.newNotifier(config: NotifierConfig?): Notifier
+	local start = if config and config.spawn then config.spawn else inline
+	local warnFn = if config then config.warn else nil
+	local warned: { [string]: boolean } = {}
+
+	local function fail(report: NotifyReport, name: string)
+		table.insert(report.failed, name)
+		if warnFn ~= nil and not warned[name] then
+			warned[name] = true
+			pcall(
+				warnFn,
+				string.format("[Fishing] listener %s failed after a fishing event; the catch is not affected", name)
+			)
+		end
+	end
+
+	local notifier = {}
+
+	-- `event` is "cast" (player) or "catch" (player, fish); anything else tells nobody. Never throws, and never
+	-- yields unless `spawn` does.
+	function notifier.notify(deps: any, event: any, player: any, fish: any?): NotifyReport
+		local report: NotifyReport = { told = {}, skipped = {}, failed = {} }
+		local list = if type(event) == "string" then LISTENERS[event] else nil
+		if list == nil then
+			return report
+		end
+		for _, listener in list do
+			local service = if type(deps) == "table" then deps[listener.service] else nil
+			local fn = if type(service) == "table" then service[listener.method] else nil
+			if type(fn) ~= "function" then
+				table.insert(report.skipped, listener.name)
+				continue
+			end
+			table.insert(report.told, listener.name)
+			local started = pcall(start, function()
+				if not pcall(fn, listener.args(player, fish)) then
+					fail(report, listener.name)
+				end
+			end)
+			if not started then
+				fail(report, listener.name)
+			end
+		end
+		return report
+	end
+
+	return notifier
+end
+
 return Fishing
