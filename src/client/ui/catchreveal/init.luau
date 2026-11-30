@@ -67,6 +67,10 @@ function CatchRevealScreen.Open(effects: any)
 		parent = screen.Gui,
 	})
 	panel.AnchorPoint = Vector2.new(0.5, 0)
+	local title = panel:FindFirstChild("Title") -- the kit left-aligns it; every other line here is centered
+	if title and title:IsA("TextLabel") then
+		title.TextXAlignment = Enum.TextXAlignment.Center
+	end
 	local stroke = panel:FindFirstChildOfClass("UIStroke")
 	local tint = borderColor(effects.beam)
 	if stroke and tint then
