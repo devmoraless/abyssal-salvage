@@ -299,7 +299,11 @@ function LeaderboardService.Start()
 	task.spawn(function()
 		while true do
 			task.wait(REFRESH_SECONDS)
-			refreshAll()
+			-- One failing refresh is warned and the loop goes on: otherwise the boards would freeze until the server restarts.
+			local ok, problem = pcall(refreshAll)
+			if not ok then
+				warn("[LeaderboardService] a refresh failed: " .. tostring(problem))
+			end
 		end
 	end)
 end

@@ -797,4 +797,33 @@ return {
 		passes:forget(ANA) -- forgetting twice, or someone never seen, is harmless
 		passes:forget(999)
 	end,
+
+	-- AS-042: without DataService.save no receipt can ever be granted. The service must say so when it starts, naming
+	-- the products that are on sale, not at the first receipt of a player who already paid.
+	a_product_on_sale_without_a_confirmed_save_is_reported = function()
+		local names = Purchases.unsellable(PRODUCTS, false)
+		assert(
+			#names == 3
+				and names[1] == "GlobalTotemBoost"
+				and names[2] == "SummonCrimsonTide"
+				and names[3] == "AbyssalBaitPack",
+			"every product with an id above 0 is named, in the order of Purchases.PRODUCT_NAMES, got "
+				.. table.concat(names, ",")
+		)
+		assert(#Purchases.unsellable(PRODUCTS, true) == 0, "with a save that reports its result, nothing is reported")
+
+		-- Only a product that is really on sale counts: 0 is "not for sale yet", garbage is not an id, and a name outside
+		-- the closed set of products is never one, whatever id it has.
+		local mixed: any =
+			{ GlobalTotemBoost = 9001, SummonCrimsonTide = 0, AbyssalBaitPack = -5, Other = 9999, More = 0 / 0 }
+		local some = Purchases.unsellable(mixed, false)
+		assert(#some == 1 and some[1] == "GlobalTotemBoost", "only the one on sale, got " .. table.concat(some, ","))
+
+		-- The real config has every id at 0 until a human creates the products: nothing to report yet.
+		assert(#Purchases.unsellable(MonetizationConfig.products, false) == 0, "an unsold shop warns about nothing")
+
+		-- A broken config table never throws.
+		local ok, broken = pcall(Purchases.unsellable, nil, false)
+		assert(ok and #broken == 0, "a missing table is an empty report")
+	end,
 }

@@ -117,4 +117,17 @@ function Events.nextChangeAt(self: Scheduler): number
 	return self._nextStartAt
 end
 
+-- The paid summon in the order that matters: apply first, then publish. `tell(scheduler)` is glue (Lighting, a remote)
+-- and may throw; the tide is already running by then, so a throw is warned and swallowed, never raised: a raise would
+-- make the caller answer "not processed" and the retry would extend the tide a second time for one payment.
+-- Returns what `summon` returns.
+function Events.summonThenTell(self: Scheduler, tell: (Scheduler) -> (), warn: ((message: string) -> ())?): number?
+	local endsAt = self:summon()
+	local ok, problem = pcall(tell, self)
+	if not ok and warn ~= nil then
+		pcall(warn, "[Events] publishing the summoned tide failed: " .. tostring(problem))
+	end
+	return endsAt
+end
+
 return Events

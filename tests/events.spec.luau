@@ -228,4 +228,51 @@ return {
 		atmosphere:set(false)
 		assert(lighting.FogColor == before and #effects(lighting) == 1, "and restored again")
 	end,
+
+	-- AS-042: a paid summon starts the tide and then publishes it (Lighting and the clients). If the publish throws, the
+	-- tide must stand and the caller must still hear when it ends, or ProcessReceipt answers NotProcessedYet and the
+	-- retry adds a second tide for one payment.
+	a_publish_that_fails_does_not_repeat_the_summon = function()
+		local clock = fakeClock(0)
+		local scheduler = Events.new(clock.read)
+		clock.now = 100
+		local warnings: { string } = {}
+		local function warn(message: string)
+			table.insert(warnings, message)
+		end
+
+		local calls = 0
+		local result = scheduler:summonThenTell(function(_: any)
+			calls += 1
+			error("lighting down")
+		end, warn)
+		assert(result == 100 + LASTS, "the caller still gets when the tide ends, got " .. tostring(result))
+		assert(scheduler:isActive() == true, "the tide is running")
+		assert(endsAt(scheduler) == 100 + LASTS, "one duration, not two")
+		assert(calls == 1, "the publish was tried once, not retried")
+		assert(
+			#warnings == 1 and string.find(warnings[1], "lighting down", 1, true) ~= nil,
+			"the failure was warned once with its reason"
+		)
+
+		-- A publish that works sees the state the summon just made, and a second summon extends by one duration.
+		local seen: number? = nil
+		local second = scheduler:summonThenTell(function(current: any)
+			seen = endsAt(current)
+		end, warn)
+		assert(
+			second == 100 + 2 * LASTS and seen == second,
+			"the publish sees the new end, and the extension is one duration"
+		)
+		assert(#warnings == 1, "a publish that works warns nothing")
+
+		-- With no warn function given, a failing publish still cannot throw.
+		local quiet = Events.new(clock.read)
+		local ok, value = pcall(function()
+			return quiet:summonThenTell(function()
+				error("boom")
+			end)
+		end)
+		assert(ok and value == 100 + LASTS, "a missing warn function never makes the call throw")
+	end,
 }

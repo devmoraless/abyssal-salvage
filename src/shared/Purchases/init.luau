@@ -158,6 +158,22 @@ function Purchases.extended(before: any, after: any): boolean
 	return not isFiniteNumber(before) or after > before
 end
 
+-- The products that are on sale (a real id in `products`) while nothing can confirm a save, in the order of
+-- PRODUCT_NAMES. With a save that reports its result there is nothing to report; a name outside the closed set is never a
+-- product. MonetizationService warns about each at Start, before a player pays, instead of at their first receipt.
+function Purchases.unsellable(products: any, hasSave: boolean): { string }
+	local names: { string } = {}
+	if hasSave == true or type(products) ~= "table" then
+		return names
+	end
+	for _, name in Purchases.PRODUCT_NAMES do
+		if isId(products[name]) then
+			table.insert(names, name)
+		end
+	end
+	return names
+end
+
 -- ── Receipts ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 local Receipts = {}

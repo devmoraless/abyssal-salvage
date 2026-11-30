@@ -134,16 +134,28 @@ local function startRipples()
 	end)
 end
 
+-- Runs one step of the announcement and warns instead of throwing, so one failing step never skips the next one.
+local function guarded(label: string, step: () -> ())
+	local ok, problem = pcall(step)
+	if not ok then
+		warn(string.format("[TotemService] %s failed: %s", label, tostring(problem)))
+	end
+end
+
 -- What every activation does once the buff is on, however it was paid: tell the clients, name the benefactor, ripples.
+-- Each step is protected on its own: the buff is already applied (and paid for), and the ripples loop is what sends the
+-- "buff is over" message, so it must start even when the publish or the announcement fails.
 local function afterActivation(name: string)
-	publish()
-	Net.getEvent(ReplicatedStorage, Instance.new, "GlobalAnnouncement"):FireAllClients({
-		text = string.format(
-			"%s activó el Tótem de Sonar Global: más suerte y picadas más rápidas para todos.",
-			name
-		),
-	})
-	startRipples()
+	guarded("publishing the totem state", publish)
+	guarded("the announcement", function()
+		Net.getEvent(ReplicatedStorage, Instance.new, "GlobalAnnouncement"):FireAllClients({
+			text = string.format(
+				"%s activó el Tótem de Sonar Global: más suerte y picadas más rápidas para todos.",
+				name
+			),
+		})
+	end)
+	guarded("starting the ripples", startRipples)
 end
 
 function TotemService.isActive(): boolean
@@ -163,12 +175,9 @@ function TotemService.activateByProduct(name: any): number?
 	if totem == nil then
 		return nil
 	end
-	local clean = Totem.cleanName(name)
-	local endsAt = totem:activate(clean)
-	if endsAt ~= nil and clean ~= nil then
-		afterActivation(clean)
-	end
-	return endsAt
+	-- Apply, then tell, in the pure module: whatever the announcement does, the caller hears when the buff ends and the
+	-- purchase is granted once (a throw here would answer NotProcessedYet and Roblox's retry would grant it again).
+	return totem:activateThenTell(name, afterActivation, warn)
 end
 
 -- The coin path: a player at the totem asks to activate it. Everything is checked before anything changes.
@@ -199,7 +208,7 @@ local function request(player: Player)
 		end
 		return
 	end
-	afterActivation(Totem.cleanName(player.Name) :: string)
+	Totem.announce(afterActivation, Totem.cleanName(player.Name) :: string, warn)
 	-- The coins changed: refresh the HUD through the one producer of ProfileUpdated when it exists (AS-036).
 	if type(dataService.push) == "function" then
 		dataService.push(player)

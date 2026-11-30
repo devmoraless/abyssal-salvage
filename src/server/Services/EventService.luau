@@ -54,7 +54,11 @@ end
 
 -- Makes the world and the clients match the scheduler.
 local function publish(current: Events.Scheduler)
-	atmosphere:set(current:isActive())
+	-- The sky is a visual: if it fails, the clients must still hear about the tide (their timer and the HUD depend on it).
+	local ok, problem = pcall(atmosphere.set, atmosphere, current:isActive())
+	if not ok then
+		warn("[EventService] changing the atmosphere failed: " .. tostring(problem))
+	end
 	stateChanged:FireAllClients(fullState(current))
 end
 
@@ -78,9 +82,9 @@ function EventService.summonCrimsonTide(): number?
 	if current == nil then
 		return nil
 	end
-	local endsAt = current:summon()
-	publish(current)
-	return endsAt
+	-- Apply, then publish, in the pure module: whatever the publish does, the caller hears when the tide ends and the
+	-- purchase is granted once (a throw here would answer NotProcessedYet and Roblox's retry would extend it again).
+	return current:summonThenTell(publish, warn)
 end
 
 function EventService.Init(deps: any)
@@ -103,10 +107,25 @@ function EventService.Start()
 	end)
 	task.spawn(function()
 		while true do
-			if current:step() then
-				publish(current)
+			-- One failing tick is warned and the loop goes on: without this one error would end the tides for good.
+			local ok, problem = pcall(function()
+				if current:step() then
+					publish(current)
+				end
+			end)
+			local sleep = MAX_SLEEP_SECONDS
+			if ok then
+				local readOk, wait = pcall(function()
+					return math.clamp(current:nextChangeAt() - clock(), 0, MAX_SLEEP_SECONDS)
+				end)
+				if readOk and type(wait) == "number" and wait == wait then
+					sleep = wait
+				end
+			else
+				-- A failing tick sleeps the full second, so a persistent error warns once a second, not once a frame.
+				warn("[EventService] a timer tick failed: " .. tostring(problem))
 			end
-			task.wait(math.clamp(current:nextChangeAt() - clock(), 0, MAX_SLEEP_SECONDS))
+			task.wait(sleep)
 		end
 	end)
 end
