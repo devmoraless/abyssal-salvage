@@ -26,3 +26,4 @@ Why: a reversible option after 15 min keeps work moving.
 - 1796055836 | AS-009 | screenshots kept in .uak-shots (docs/screens not in Paths); critic P2s left as declared debt | Why: a new commit would invalidate the critic verdict
 - 1796055891 | AS-012 | Economy.price equals Fishing.valueOf (tested), fish.value never read; sell removes before paying; upgrade +1 only | Why: one source of truth for the price; Fishing is outside Paths so it is not edited
 - 1796056067 | AS-012 | shop listens to PromptTriggered itself; snapshot pushed through ProfileUpdated | Why: no controller in Paths; no new remote needed
+- 1796057170 | AS-012 | server distance check, snapshot pushed on prompt trigger; ProfileUpdated carries the backpack until a shop-only remote exists | Why: no new remote possible inside Paths; asked the human (msg #84)
