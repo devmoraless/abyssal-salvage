@@ -198,4 +198,33 @@ function Profile.addCatch(profile: PlayerData, fish: FishInstance, opts: AddCatc
 	return { ok = true, isRecord = isRecord }
 end
 
+export type UiFields = { coins: number, harpoonLevel: number }
+
+-- What the UI falls back to: the same values a new profile starts with.
+local UI_DEFAULTS = Profile.default()
+
+-- The ONLY part of a profile that leaves the server (ProfileUpdated, AS-036): what the HUD and the fishing client show.
+-- An allow-list: the answer is always a new table with exactly these two numbers, built key by key and never by
+-- copying the profile, so a field added to the profile later stays on the server until someone names it here.
+-- It never throws and never changes or repairs the profile. A value migrate would refuse (not a number, NaN,
+-- infinite, negative, a level that is not a harpoon in EquipmentConfig) is sent as the default instead, and coins are
+-- sent whole, rounded down. Showing a field to the client means adding it here, with its test and a security review.
+function Profile.uiFields(profile: any): UiFields
+	local coins: any, level: any = nil, nil
+	if type(profile) == "table" then
+		-- rawget: a stored profile is plain data, and this must not run code if it is ever handed something else.
+		coins = rawget(profile, "coins")
+		level = rawget(profile, "harpoonLevel")
+	end
+	return {
+		coins = if isFiniteNumber(coins) and coins > 0 then math.floor(coins) else UI_DEFAULTS.coins,
+		harpoonLevel = if isFiniteNumber(level)
+				and level % 1 == 0
+				and level >= 1
+				and level <= #EquipmentConfig.harpoons
+			then level
+			else UI_DEFAULTS.harpoonLevel,
+	}
+end
+
 return Profile
