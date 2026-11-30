@@ -185,6 +185,7 @@ end
 
 function StreakScreen.Close()
 	if state ~= nil then
+		state.viewportConnection:Disconnect()
 		state.screen.Gui:Destroy()
 		state = nil
 	end
@@ -211,7 +212,12 @@ function StreakScreen.Open()
 		parent = screen.Gui,
 	})
 	panel.AnchorPoint = Vector2.new(0.5, 0)
-	state = { screen = screen, kit = kit, panel = panel }
+	-- This screen opens itself when the player joins, before the window has its final size: scale it again whenever the
+	-- viewport changes, or it stays at the smallest scale and looks tiny next to the other screens.
+	local viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		kit.fit(screen, camera.ViewportSize.Y)
+	end)
+	state = { screen = screen, kit = kit, panel = panel, viewportConnection = viewportConnection }
 	build()
 end
 
