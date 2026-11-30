@@ -7,7 +7,8 @@
 --   getState() -> { totem = { endsAt, by }? } the totem field of ServerEventState
 --   activateByProduct(name) -> endsAt?        the GlobalTotemBoost Developer Product (MonetizationService, after the
 --                                             purchase is granted); it starts or extends the buff exactly like coins.
---                                             It returns nil when it applied nothing (no usable name): the caller must
+--                                             It returns nil when it applied nothing (no usable name, or the buff already
+--                                             holds an hour and cannot take another 15 minutes): the caller must
 --                                             then NOT report the purchase as granted, or the buyer pays for no buff
 -- FishingService already asks `deps.EventService.isTotemActive()`; EventService forwards to this service (see the request
 -- in the PR). The client sends nothing but "activate" (ActivateTotem, no arguments); who pays, how much and for how long is

@@ -135,4 +135,51 @@ return {
 		assert(totem:activate("<>\n") == nil, "an activation with an unusable name does nothing")
 		assert(totem:isActive() == false, "and nothing is on")
 	end,
+
+	the_buff_never_holds_more_than_one_hour = function()
+		local clock, set = newClock(0)
+		local totem = Totem.new(clock)
+		assert(
+			Totem.MAX_BUFF_SECONDS == 3600 and DURATION == 900,
+			"the limit is one hour, one activation is 15 minutes"
+		)
+		for i = 1, 4 do
+			assert(totem:activate("Ana") == DURATION * i, "activation " .. i .. " adds a full 15 minutes")
+		end
+		local full = totem:state().totem.endsAt
+		assert(full == 3600, "four activations fill the hour exactly, got " .. tostring(full))
+		assert(totem:activate("Beto") == nil, "a fifth cannot add anything")
+		assert(totem:state().totem.endsAt == full and totem:state().totem.by == "Ana", "and the buff did not change")
+		set(DURATION - 1)
+		assert(
+			totem:activate("Beto") == nil,
+			"one second short of a free 15 minutes still refuses: no partial extensions"
+		)
+		set(DURATION)
+		assert(
+			totem:activate("Beto") == 3600 + DURATION,
+			"once a full 15 minutes fit, it extends again, up to the hour from now"
+		)
+		assert(totem:state().totem.endsAt - DURATION <= Totem.MAX_BUFF_SECONDS, "never more than an hour ahead of now")
+	end,
+
+	a_full_buff_refuses_a_coin_purchase_without_charging = function()
+		local clock = newClock(0)
+		local totem = Totem.new(clock)
+		for _ = 1, 4 do
+			totem:activate("Ana")
+		end
+		local rich = profile(Totem.coinPrice() * 5)
+		local refused = totem:buy(rich, "Beto")
+		assert(refused.ok == false and refused.reason == "buff_full", "the purchase says the buff is full")
+		assert(rich.coins == Totem.coinPrice() * 5, "and takes no coins")
+		assert(totem:canExtend() == false, "canExtend says no at the limit")
+		local fresh = Totem.new(clock)
+		assert(fresh:canExtend() == true, "and yes when nothing is running")
+	end,
+
+	the_default_price_is_300_coins = function()
+		-- The default, not coinPrice(): a price added to EventsConfig later overrides it without breaking this.
+		assert(Totem.DEFAULT_COIN_PRICE == 300, "the price a human asked for, got " .. Totem.DEFAULT_COIN_PRICE)
+	end,
 }
