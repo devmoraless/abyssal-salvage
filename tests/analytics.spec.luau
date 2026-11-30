@@ -73,6 +73,9 @@ local function newReporter(options: any?): (any, { string }, any, { now: number 
 		identities = function()
 			return roster:identities()
 		end,
+		version = function()
+			return roster:version()
+		end,
 	}
 	if options then
 		for key, value in options do
@@ -564,6 +567,432 @@ function cases.report_line_is_bounded_and_structured()
 	)
 	assert(contains(lines[1], "message=") and contains(lines[1], "trace=") and contains(lines[1], "script="), "fields")
 	assert(not contains(lines[1], "31415926"), "the report carries no user id of its own")
+end
+
+-- ---------------------------------------------------------------- AS-043: the cheap path, the last look, the clock
+
+-- A scrub that counts its calls and otherwise is the real one: the tests assert on how much work was done AND on
+-- what came out.
+local function countingScrub(): (any, { calls: number })
+	local counter = { calls = 0 }
+	return function(text: any, who: any, maxLength: number?): string
+		counter.calls += 1
+		return Analytics.scrub(text, who, maxLength)
+	end,
+		counter
+end
+
+function cases.a_full_window_skips_the_scrub()
+	local scrub, counter = countingScrub()
+	local reporter, lines, roster, time = newReporter({ scrub = scrub })
+	roster:join(555555, "Ana", "Ana")
+	local raw = "Players.Ana.PlayerGui.Hud:3: boom for Ana 555555"
+
+	-- One repeated raw message is scrubbed for its report (message, script and trace) and then only counted.
+	assert(reporter:report(raw, "trace of Ana", "Players.Ana.Script") == true, "the first one is reported")
+	assert(counter.calls == 3, "one report scrubs its three parts: " .. counter.calls)
+	for _ = 1, 1000 do
+		assert(reporter:report(raw, "trace of Ana", "Players.Ana.Script") == false, "a repeat is only counted")
+	end
+	assert(counter.calls == 3, "1000 repeats of one raw message cost no scrub: " .. counter.calls)
+	assert(#lines == 1, "and no line: " .. #lines)
+
+	-- Fill the window with other errors.
+	for i = 1, Analytics.MAX_REPORTS_PER_WINDOW - 1 do
+		reporter:report("unique failure number " .. i, "", nil)
+	end
+	assert(#lines == Analytics.MAX_REPORTS_PER_WINDOW, "the window is full: " .. #lines)
+
+	-- Now nothing can be reported: nothing is scrubbed, whatever arrives.
+	local before = counter.calls
+	for i = 1, 500 do
+		assert(
+			reporter:report("storm " .. i .. " for Ana 555555", "trace of Ana", "Players.Ana.Script") == false,
+			"a full window reports nothing"
+		)
+	end
+	for _ = 1, 100 do
+		reporter:report(raw, "trace of Ana", "Players.Ana.Script")
+	end
+	assert(counter.calls == before, "a full window costs no scrub: " .. (counter.calls - before))
+	assert(#lines == Analytics.MAX_REPORTS_PER_WINDOW, "and sends no line: " .. #lines)
+	assert(reporter:size() <= Analytics.MAX_KEYS, "keys stay bounded: " .. reporter:size())
+	assert(reporter:rawSize() <= Analytics.MAX_RAW_KEYS, "raw messages kept stay bounded: " .. reporter:rawSize())
+
+	-- The next window still says how many were dropped and how many times the repeated error happened.
+	time.now += Analytics.REPORT_INTERVAL_SECONDS
+	assert(reporter:report(raw, "trace of Ana", "Players.Ana.Script") == true, "the next window reports again")
+	assert(#lines == Analytics.MAX_REPORTS_PER_WINDOW + 2, "the dropped count and the error: " .. #lines)
+	assert(
+		lines[#lines - 1] == Analytics.REPORT_PREFIX .. " suppressed=500",
+		"every error skipped unscrubbed is counted as dropped: " .. lines[#lines - 1]
+	)
+	assert(
+		lines[#lines]
+			== "[ServerError] count=1101 script=Players.<player>.Script message=Players.<player>.PlayerGui.Hud:3: boom for <player> <id> trace=trace of <player>",
+		"the repeats are counted on their error, and the line is what it always was: " .. lines[#lines]
+	)
+	for _, line in lines do
+		assert(not contains(line, "Ana") and not contains(line, "555555"), "nothing unscrubbed went out: " .. line)
+	end
+end
+
+function cases.two_raw_messages_with_one_scrubbed_key_still_merge()
+	local scrub, counter = countingScrub()
+	local reporter, lines, roster, time = newReporter({ scrub = scrub })
+	roster:join(555555, "Ana", "Ana")
+	roster:join(666666, "Ben", "Ben")
+	local ana = "Players.Ana.PlayerGui.Hud:3: boom for Ana"
+	local ben = "Players.Ben.PlayerGui.Hud:3: boom for Ben"
+
+	assert(reporter:report(ana, "", nil) == true, "the first player's error is reported")
+	for _ = 1, 3 do
+		assert(reporter:report(ben, "", nil) == false, "the same bug for another player is the same error")
+	end
+	for _ = 1, 2 do
+		reporter:report(ana, "", nil)
+	end
+	assert(#lines == 1, "one line for one bug: " .. #lines)
+	assert(reporter:size() == 1, "one key: " .. reporter:size())
+	assert(reporter:rawSize() == 2, "two raw messages lead to it: " .. reporter:rawSize())
+	-- 3 for the report, then 1 the first time the second raw message is seen (to learn its key).
+	assert(counter.calls == 4, "each raw message is scrubbed once, not per occurrence: " .. counter.calls)
+
+	time.now += Analytics.REPORT_INTERVAL_SECONDS
+	assert(reporter:report(ben, "", nil) == true, "after the interval it is reported again")
+	assert(
+		lines[2] == "[ServerError] count=6 script= message=Players.<player>.PlayerGui.Hud:3: boom for <player> trace=",
+		"both players' errors are counted on the one key: " .. lines[2]
+	)
+end
+
+function cases.a_roster_change_forgets_what_raw_messages_scrubbed_to()
+	local scrub, counter = countingScrub()
+	local reporter, lines, roster, time = newReporter({ scrub = scrub })
+	local raw = "boom for Cleo 424242"
+
+	-- Nobody called Cleo is known: the text is clean as far as anyone can tell (as it always was).
+	reporter:report(raw, "", nil)
+	reporter:report(raw, "", nil)
+	assert(#lines == 1 and counter.calls == 3, "reported once, counted once: " .. counter.calls)
+
+	-- Cleo joins. The same raw text now scrubs differently: what was learnt about it is thrown away.
+	roster:join(424242, "Cleo", "Cleo")
+	assert(reporter:report(raw, "", nil) == true, "it is a new error now, scrubbed again")
+	assert(reporter:rawSize() == 1, "only the new answer is kept: " .. reporter:rawSize())
+	assert(
+		lines[2] == "[ServerError] count=1 script= message=boom for <player> <id> trace=",
+		"with the name and the id gone: " .. lines[2]
+	)
+	local before = counter.calls
+	for _ = 1, 10 do
+		reporter:report(raw, "", nil)
+	end
+	assert(counter.calls == before, "and then it is cheap again: " .. (counter.calls - before))
+	time.now += Analytics.REPORT_INTERVAL_SECONDS
+	reporter:report(raw, "", nil)
+	assert(contains(lines[3], "count=11 ") and not contains(lines[3], "Cleo"), "counted, never named: " .. lines[3])
+	for index = 2, #lines do
+		assert(
+			not contains(lines[index], "Cleo") and not contains(lines[index], "424242"),
+			"no line after the join names the player: " .. lines[index]
+		)
+	end
+
+	-- A leaver stops being scrubbed after RECENT_SECONDS (today's rule): the cached answer goes with them, so the
+	-- reporter says what a reporter without the cheap path says.
+	local function leaverStory(options: any): { string }
+		local subject, out, people, clock = newReporter(options)
+		people:join(777777, "Dario", "Dario")
+		subject:report("boom for Dario", "", nil)
+		people:leave(777777)
+		subject:report("boom for Dario", "", nil)
+		clock.now += Analytics.RECENT_SECONDS + 1
+		subject:report("boom for Dario", "", nil)
+		subject:report("boom for Dario", "", nil)
+		return out
+	end
+	local cheap = leaverStory(nil)
+	local plain = leaverStory({ version = false })
+	assert(#cheap == #plain and #cheap == 2, "the same lines with and without the cheap path: " .. #cheap)
+	for index, line in plain do
+		assert(cheap[index] == line, "line " .. index .. " is the same: " .. cheap[index])
+	end
+end
+
+function cases.the_cheap_path_keeps_both_tables_bounded()
+	local reporter, lines, roster, time = newReporter()
+	roster:join(555555, "Ana", "Ana")
+	-- Many raw messages for few keys, and many keys: neither table may pass its cap, in any window.
+	for round = 1, 6 do
+		for i = 1, Analytics.MAX_RAW_KEYS * 3 do
+			reporter:report("bug " .. (i % 7) .. " for Ana, attempt " .. i .. " of round " .. round, "", nil)
+			assert(reporter:size() <= Analytics.MAX_KEYS, "keys: " .. reporter:size())
+			assert(reporter:rawSize() <= Analytics.MAX_RAW_KEYS, "raw messages: " .. reporter:rawSize())
+		end
+		time.now += Analytics.REPORT_INTERVAL_SECONDS
+	end
+	assert(Analytics.MAX_RAW_KEYS <= Analytics.MAX_KEYS, "never more raw messages than keys")
+
+	-- A key that is evicted takes its raw messages with it.
+	local small, _, _, clock = newReporter()
+	small:report("the first error", "", nil)
+	assert(small:rawSize() == 1, "kept while its key is")
+	clock.now += Analytics.REPORT_INTERVAL_SECONDS -- a new window, so the next ones are scrubbed and stored
+	for i = 1, Analytics.MAX_KEYS do
+		small:report("another error " .. i, "", nil)
+		if i % Analytics.MAX_REPORTS_PER_WINDOW == 0 then
+			clock.now += Analytics.REPORT_INTERVAL_SECONDS
+		end
+	end
+	assert(small:size() == Analytics.MAX_KEYS, "the oldest key was replaced: " .. small:size())
+	local scrub, counter = countingScrub()
+	local checked, checkedLines, _, checkedClock = newReporter({ scrub = scrub })
+	checked:report("the first error", "", nil)
+	checkedClock.now += Analytics.REPORT_INTERVAL_SECONDS
+	for i = 1, Analytics.MAX_KEYS do
+		checked:report("another error " .. i, "", nil)
+		if i % Analytics.MAX_REPORTS_PER_WINDOW == 0 then
+			checkedClock.now += Analytics.REPORT_INTERVAL_SECONDS
+		end
+	end
+	local before = counter.calls
+	checkedClock.now += Analytics.REPORT_INTERVAL_SECONDS
+	assert(checked:report("the first error", "", nil) == true, "an evicted error is new again")
+	assert(counter.calls == before + 3, "and is scrubbed again, not answered from memory: " .. (counter.calls - before))
+	assert(contains(checkedLines[#checkedLines], "count=1 "), "with a fresh count: " .. checkedLines[#checkedLines])
+
+	-- A very long raw message is never kept (memory), and is still reported like any other.
+	local long = string.rep("m", Analytics.MAX_RAW_BYTES + 1)
+	local big, bigLines = newReporter()
+	assert(big:report(long, "", nil) == true, "reported")
+	big:report(long, "", nil)
+	assert(big:rawSize() == 0, "but not remembered raw: " .. big:rawSize())
+	assert(#bigLines == 1 and big:size() == 1, "and still one error: " .. #bigLines)
+	assert(#lines > 0, "the storm above was reported")
+end
+
+function cases.without_a_roster_version_no_raw_message_is_kept()
+	local scrub, counter = countingScrub()
+	local reporter, lines, roster, time = newReporter({ scrub = scrub, version = false })
+	roster:join(555555, "Ana", "Ana")
+	for _ = 1, 10 do
+		reporter:report("boom for Ana", "", nil)
+	end
+	assert(reporter:rawSize() == 0, "nothing raw is remembered: " .. reporter:rawSize())
+	assert(#lines == 1, "one line: " .. #lines)
+	assert(counter.calls == 3 + 9, "every repeat is scrubbed, as before: " .. counter.calls)
+	time.now += Analytics.REPORT_INTERVAL_SECONDS
+	reporter:report("boom for Ana", "", nil)
+	assert(lines[2] == "[ServerError] count=10 script= message=boom for <player> trace=", "counted: " .. lines[2])
+
+	-- A full window still costs nothing.
+	for i = 1, Analytics.MAX_REPORTS_PER_WINDOW do
+		reporter:report("unique failure number " .. i, "", nil)
+	end
+	local before = counter.calls
+	for i = 1, 50 do
+		reporter:report("storm " .. i, "", nil)
+	end
+	assert(counter.calls == before, "no scrub in a full window: " .. (counter.calls - before))
+
+	-- A version that cannot be read: nothing is sent, as when the names cannot be read.
+	local sent = 0
+	local blind = Analytics.newReporter({
+		clock = function()
+			return 0
+		end,
+		sink = function()
+			sent += 1
+		end,
+		identities = function()
+			return {}
+		end,
+		version = function()
+			error("no roster")
+		end,
+	} :: any)
+	assert(blind:report("boom", "", nil) == false and sent == 0, "no version, no report")
+end
+
+function cases.roster_version_changes_when_the_identities_do()
+	local time = { now = 0 }
+	local roster = Analytics.newRoster({
+		clock = function()
+			return time.now
+		end,
+	})
+	local v0 = roster:version()
+	assert(roster:version() == v0, "nothing happened: the same version")
+	roster:join(1, "Ana", "Anita")
+	local v1 = roster:version()
+	assert(v1 ~= v0, "a join changes it")
+	roster:leave(1)
+	local v2 = roster:version()
+	time.now = Analytics.RECENT_SECONDS + 1
+	local v3 = roster:version()
+	assert(v3 ~= v2, "a leaver who is forgotten changes it, without anyone asking for the identities first")
+	assert(#roster:identities() == 0 and roster:version() == v3, "and reading the identities then changes nothing")
+end
+
+function cases.a_step_reached_just_before_leaving_is_logged()
+	-- A first catch after the last tick and before leaving.
+	local funnel, engine = newFunnel()
+	local profile = Profile.default()
+	funnel:load("ana", profile)
+	funnel:step("ana", "first_cast")
+	funnel:observe("ana", profile) -- the last tick: nothing yet
+	catchFish(profile)
+	local logged = funnel:leave("ana", profile)
+	assert(engine.namesOf("ana") == "join,first_cast,first_catch", "the catch is logged: " .. engine.namesOf("ana"))
+	assert(type(logged) == "table" and table.concat(logged, ",") == "first_catch", "and leave says so")
+	assert(funnel:size() == 0, "and the player is forgotten")
+	funnel:leave("ana", profile)
+	assert(engine.namesOf("ana") == "join,first_cast,first_catch", "leaving twice logs nothing more")
+
+	-- A first sale in the last moment, for a player who had already caught something.
+	local seller = Profile.default()
+	funnel:load("ben", seller)
+	catchFish(seller)
+	funnel:observe("ben", seller)
+	sellOne(seller)
+	funnel:leave("ben", seller)
+	assert(
+		engine.namesOf("ben") == "join,first_cast,first_catch,first_sale",
+		"the sale is logged exactly once: " .. engine.namesOf("ben")
+	)
+
+	-- Nothing new: nothing logged.
+	local idle = Profile.default()
+	funnel:load("cleo", idle)
+	assert(#funnel:leave("cleo", idle) == 0, "a player with nothing new logs nothing")
+	assert(engine.namesOf("cleo") == "join", "only the join: " .. engine.namesOf("cleo"))
+	local returning = Profile.default()
+	catchFish(returning)
+	sellOne(returning)
+	funnel:load("dario", returning)
+	assert(#funnel:leave("dario", returning) == 0, "what an earlier session did is not logged again")
+	assert(engine.namesOf("dario") == "second_session", "only the return: " .. engine.namesOf("dario"))
+
+	-- A caller reported the step first (FishingService does), then the leave sees it in the profile: once.
+	local direct = Profile.default()
+	funnel:load("eve", direct)
+	funnel:step("eve", "first_cast")
+	catchFish(direct)
+	assert(funnel:step("eve", "first_catch") == true, "the direct call logs it")
+	assert(#funnel:leave("eve", direct) == 0, "the leave does not log it again")
+	assert(engine.namesOf("eve") == "join,first_cast,first_catch", "once: " .. engine.namesOf("eve"))
+	-- The other order: the leave saw it, a late direct call finds the player gone.
+	local late = Profile.default()
+	funnel:load("finn", late)
+	catchFish(late)
+	funnel:leave("finn", late)
+	assert(funnel:step("finn", "first_catch") == false, "a call after the leave logs nothing")
+	assert(engine.namesOf("finn") == "join,first_cast,first_catch", "once: " .. engine.namesOf("finn"))
+
+	-- A player whose profile never loaded, a leave with no profile, and a profile that is junk.
+	assert(#funnel:leave("ghost", Profile.default()) == 0, "never loaded: nothing")
+	local full = Profile.default()
+	catchFish(full)
+	assert(#funnel:leave("ghost", full) == 0 and engine.namesOf("ghost") == "", "even with a catch in the profile")
+	funnel:load("hana", Profile.default())
+	assert(#funnel:leave("hana") == 0 and funnel:size() == 0, "no profile given: only forgotten")
+	funnel:load("ivo", Profile.default())
+	assert(#funnel:leave("ivo", 5 :: any) == 0 and funnel:size() == 0, "junk for a profile: only forgotten")
+
+	-- An engine that fails during the last look cannot stop the leave.
+	local broken, brokenEngine = newFunnel()
+	local last = Profile.default()
+	broken:load("jo", last)
+	catchFish(last)
+	brokenEngine.failing = true
+	assert(
+		pcall(function()
+			broken:leave("jo", last)
+		end),
+		"a failing engine is swallowed"
+	)
+	assert(broken:size() == 0, "and the player is still forgotten")
+end
+
+function cases.a_nan_clock_cannot_grow_the_keys()
+	local nan = 0 / 0
+	local time = { now = nan }
+	local lines: { string } = {}
+	local reporter = Analytics.newReporter({
+		clock = function()
+			return time.now
+		end,
+		sink = function(line: string)
+			table.insert(lines, line)
+		end,
+		identities = function()
+			return {}
+		end,
+	})
+	assert(
+		pcall(function()
+			for i = 1, Analytics.MAX_KEYS * 10 do
+				reporter:report("unique failure number " .. i, "", nil)
+			end
+		end),
+		"nothing throws"
+	)
+	assert(reporter:size() <= Analytics.MAX_KEYS, "the keys stay under their cap: " .. reporter:size())
+	assert(#lines >= 1, "it still reports")
+	assert(#lines <= Analytics.MAX_REPORTS_PER_WINDOW, "and not without limit: " .. #lines)
+
+	-- The same error in a loop, with a broken clock from the start: one line, not one per error.
+	local loopLines: { string } = {}
+	local loop = Analytics.newReporter({
+		clock = function()
+			return nan
+		end,
+		sink = function(line: string)
+			table.insert(loopLines, line)
+		end,
+		identities = function()
+			return {}
+		end,
+	})
+	for _ = 1, 100 do
+		loop:report("boom", "", nil)
+	end
+	assert(#loopLines == 1, "an identical error is still reported once: " .. #loopLines)
+
+	-- When the clock works again, so does the reporter: it does not stay silent for ever.
+	time.now = 5000
+	assert(reporter:report("after the clock came back", "", nil) == true, "reporting goes on")
+	local dropped = Analytics.MAX_KEYS * 10 - Analytics.MAX_REPORTS_PER_WINDOW
+	assert(
+		lines[#lines - 1] == Analytics.REPORT_PREFIX .. " suppressed=" .. dropped,
+		"with what was dropped meanwhile: " .. lines[#lines - 1]
+	)
+	assert(contains(lines[#lines], "after the clock came back"), "and the new error: " .. lines[#lines])
+
+	-- A clock that breaks in the middle: time stands still at the last good reading, then goes on.
+	local good, goodLines, _, goodTime = newReporter()
+	good:report("boom", "", nil)
+	goodTime.now = nan
+	for _ = 1, 10 do
+		good:report("boom", "", nil)
+	end
+	assert(#goodLines == 1, "no time passed as far as it can tell: " .. #goodLines)
+	goodTime.now = 1000 + Analytics.REPORT_INTERVAL_SECONDS
+	good:report("boom", "", nil)
+	assert(contains(goodLines[2], "count=11 "), "nothing was lost while the clock was broken: " .. goodLines[2])
+
+	-- The roster with the same broken clock stays bounded too.
+	local roster = Analytics.newRoster({
+		clock = function()
+			return nan
+		end,
+	})
+	for i = 1, Analytics.MAX_RECENT * 3 do
+		roster:join(i, "guest" .. i, "Guest")
+		roster:leave(i)
+	end
+	assert(#roster:identities() <= Analytics.MAX_RECENT, "bounded: " .. #roster:identities())
 end
 
 return cases

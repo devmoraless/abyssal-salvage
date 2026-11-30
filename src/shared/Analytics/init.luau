@@ -8,7 +8,7 @@
 --                                 logs `join` for a new player or `second_session` for one who played before.
 --   funnel:step(key, stepName)    a caller saw first_cast, first_catch or first_sale happen. Logged at most once.
 --   funnel:observe(key, profile)  the same, read from the live profile (a catch or a sale leaves a trace there).
---   funnel:leave(key)             forget the player.
+--   funnel:leave(key, profile?)   the player is leaving: one last look at the profile (when given), then forget.
 -- A step that cannot happen without an earlier one (a catch without a cast, a sale without a catch) logs the missing
 -- earlier steps first, so the funnel never shows a later step without the ones it implies.
 --
@@ -165,6 +165,16 @@ function Analytics.newFunnel(config: FunnelConfig)
 		return true, nil
 	end
 
+	-- Logs what `profile` now proves and `done` does not have yet.
+	local function look(key: any, done: { [string]: boolean }, profile: any, logged: { string })
+		local evidence = Analytics.evidence(profile)
+		for _, name in OBSERVABLE do
+			if evidence.done[name] and not done[name] then
+				mark(key, done, name, logged)
+			end
+		end
+	end
+
 	-- Reads the live profile and logs what it now proves (a first catch, a first sale). Returns the names logged.
 	function funnel.observe(_self: any, key: any, profile: any): { string }
 		local logged: { string } = {}
@@ -172,20 +182,26 @@ function Analytics.newFunnel(config: FunnelConfig)
 		if done == nil then
 			return logged
 		end
-		local evidence = Analytics.evidence(profile)
-		for _, name in OBSERVABLE do
-			if evidence.done[name] and not done[name] then
-				mark(key, done, name, logged)
-			end
-		end
+		look(key, done, profile, logged)
 		return logged
 	end
 
-	function funnel.leave(_self: any, key: any)
-		if key ~= nil and players[key] ~= nil then
-			players[key] = nil
-			count -= 1
+	-- The player is leaving. `profile`, when given, is read one last time (the same look as observe), so a first
+	-- catch or a first sale since the last observe is not lost; then the player is forgotten. Returns the names
+	-- logged: {} for a player who never loaded or already left, without a profile, or with nothing new. The player
+	-- is forgotten first, so nothing that happens during the last look can leave them behind.
+	function funnel.leave(_self: any, key: any, profile: any?): { string }
+		local logged: { string } = {}
+		local done = if key ~= nil then players[key] else nil
+		if done == nil then
+			return logged
 		end
+		players[key] = nil
+		count -= 1
+		if profile ~= nil then
+			look(key, done, profile, logged)
+		end
+		return logged
 	end
 
 	-- How many players it remembers.
@@ -206,8 +222,10 @@ Analytics.MAX_MESSAGE = 300
 Analytics.MAX_TRACE = 600
 Analytics.MAX_SCRIPT = 120
 Analytics.MAX_LINE = 1200
--- A user id shorter than this is not searched for: it would also erase line numbers and counts. Every account
--- created since 2006 has a longer one.
+-- A user id shorter than this is not searched for as a bare number: it would also erase line numbers and counts.
+-- The price: an account whose id has fewer digits keeps its id in a report when the id stands alone in the text (how
+-- many such accounts still play is not known here). Its name, its display name and its Players.<name> path are
+-- replaced like anyone's.
 Analytics.MIN_ID_DIGITS = 5
 -- Children of Workspace that are not characters, so their name is kept in a path.
 Analytics.WORKSPACE_KEPT = table.freeze({ Map = true, Terrain = true, Camera = true })
@@ -356,10 +374,13 @@ export type RosterConfig = { clock: () -> number }
 
 -- Who is in the server and who left a moment ago: the identities Analytics.scrub must remove. Bounded: a leaver is
 -- kept RECENT_SECONDS, and at most MAX_RECENT of them. It lives in server memory only and is never logged.
+-- roster:version() is a number that changes whenever the identities may have: a reporter uses it to know that what
+-- it learnt about a raw message is out of date.
 function Analytics.newRoster(config: RosterConfig)
 	local clock = config.clock
 	local present: { [number]: Identity } = {}
 	local recent: { { who: Identity, leftAt: number } } = {}
+	local changes = 0
 	local roster = {}
 
 	local function dropRecent(userId: number)
@@ -370,11 +391,21 @@ function Analytics.newRoster(config: RosterConfig)
 		end
 	end
 
+	-- Forgets the leavers whose time is up.
+	local function expire()
+		local now = clock()
+		while recent[1] ~= nil and now - recent[1].leftAt >= Analytics.RECENT_SECONDS do
+			table.remove(recent, 1)
+			changes += 1
+		end
+	end
+
 	function roster.join(_self: any, userId: any, name: any, displayName: any)
 		if not isFiniteNumber(userId) then
 			return
 		end
 		dropRecent(userId)
+		changes += 1
 		present[userId] = {
 			userId = userId,
 			name = if type(name) == "string" then name else "",
@@ -388,6 +419,7 @@ function Analytics.newRoster(config: RosterConfig)
 			return
 		end
 		present[userId] = nil
+		changes += 1
 		table.insert(recent, { who = who, leftAt = clock() })
 		while #recent > Analytics.MAX_RECENT do
 			table.remove(recent, 1)
@@ -396,10 +428,7 @@ function Analytics.newRoster(config: RosterConfig)
 
 	-- Everyone to scrub now: who is here, then who left less than RECENT_SECONDS ago.
 	function roster.identities(_self: any): { Identity }
-		local now = clock()
-		while recent[1] ~= nil and now - recent[1].leftAt >= Analytics.RECENT_SECONDS do
-			table.remove(recent, 1)
-		end
+		expire()
 		local out: { Identity } = {}
 		for _, who in present do
 			table.insert(out, who)
@@ -408,6 +437,13 @@ function Analytics.newRoster(config: RosterConfig)
 			table.insert(out, entry.who)
 		end
 		return out
+	end
+
+	-- Changes on every join and leave and when a leaver is forgotten (checked here, so the answer is current even
+	-- if nobody asked for the identities since). Equal answers mean identities() would list the same people.
+	function roster.version(_self: any): number
+		expire()
+		return changes
 	end
 
 	return roster
@@ -423,11 +459,21 @@ Analytics.REPORT_INTERVAL_SECONDS = 60
 Analytics.MAX_KEYS = 50
 -- Lines sent per window, whatever the errors are (messages that differ every time would otherwise all be "first").
 Analytics.MAX_REPORTS_PER_WINDOW = 20
+-- Raw (unscrubbed) messages remembered so a repeat is counted without being scrubbed again; see newReporter.
+-- Never more of them than keys, and a longer message is never remembered: at most MAX_RAW_KEYS * MAX_RAW_BYTES
+-- bytes of raw text are held, in server memory only.
+Analytics.MAX_RAW_KEYS = 50
+Analytics.MAX_RAW_BYTES = 4096
 
 export type ReporterConfig = {
 	clock: () -> number,
 	sink: (line: string) -> (),
 	identities: () -> { Identity },
+	-- Optional. A value that changes whenever identities() may answer differently (roster:version()). With it, the
+	-- reporter remembers which key a raw message scrubbed to; without it, it remembers no raw message.
+	version: (() -> any)?,
+	-- Optional, for tests that count the work: stands in for Analytics.scrub. Never set on the server.
+	scrub: ((text: any, identities: { Identity }, maxLength: number?) -> string)?,
 }
 
 -- Control characters (line breaks too) become a separator, so a report is one line.
@@ -442,19 +488,61 @@ end
 -- `config.sink(line)` receives each report: one line, at most MAX_LINE bytes,
 --   [ServerError] count=N script=<path> message=<text> trace=<text>
 -- with every part scrubbed (Analytics.scrub with `config.identities()`) and capped. Nothing else leaves it.
+--
+-- Scrubbing is the expensive part, so an error that cannot be reported now is only counted, without it:
+--   * the window is full and the raw message is not a remembered one: it adds one to `suppressed`, nothing else;
+--   * the raw message is a remembered one (same text, same roster version) and its error was reported less than
+--     the interval ago, or the window is full: it adds one to that error's count (and to `suppressed` when the
+--     window is what stopped it), exactly as if it had been scrubbed.
+-- Why this cannot leak: a line is only ever built further down, from the results of scrub() called in that same
+-- call with the identities of that moment. The remembered raw messages are used as table keys to find a counter;
+-- they are never written anywhere, never part of a line, dropped when their error is evicted, when the roster
+-- version changes and when there are too many, and bounded (MAX_RAW_KEYS, MAX_RAW_BYTES).
 function Analytics.newReporter(config: ReporterConfig)
 	local clock, sink, identities = config.clock, config.sink, config.identities
+	local scrub: (any, { Identity }, number?) -> string = if type(config.scrub) == "function"
+		then config.scrub :: any
+		else Analytics.scrub
+	local version: (() -> any)? = if type(config.version) == "function" then config.version else nil
+	-- `lastSeen` and `seen` are positions in the order of arrival (`sequence`), not times: "seen longest ago" then
+	-- has an answer whatever the clock says.
 	local entries: { [string]: { pending: number, lastSent: number?, lastSeen: number } } = {}
 	local size = 0
+	local raws: { [string]: { key: string, seen: number } } = {}
+	local rawCount = 0
+	local rawVersion: any = nil
+	local sequence = 0
+	local lastNow = 0
 	local windowStart: number? = nil
 	local sentInWindow = 0
 	local suppressed = 0
 	local busy = false
 	local reporter = {}
 
+	-- The time. A reading that is not a finite number (NaN compares false with everything, so no window would
+	-- ever end and no error would ever be "recent") is replaced by the last good one: time stands still until the
+	-- clock works again.
+	local function readClock(): number
+		local now = clock()
+		if isFiniteNumber(now) then
+			lastNow = now
+			return now
+		end
+		return lastNow
+	end
+
+	local function startsNewWindow(now: number): boolean
+		return windowStart == nil or now - windowStart >= Analytics.REPORT_INTERVAL_SECONDS or now < windowStart
+	end
+
+	-- True when a line offered now would be dropped: what `send` decides, known before paying for the line.
+	local function windowIsFull(now: number): boolean
+		return not startsNewWindow(now) and sentInWindow >= Analytics.MAX_REPORTS_PER_WINDOW
+	end
+
 	-- True when the line went out. A full window drops it and counts it; the next window says how many.
 	local function send(now: number, line: string): boolean
-		if windowStart == nil or now - windowStart >= Analytics.REPORT_INTERVAL_SECONDS or now < windowStart then
+		if startsNewWindow(now) then
 			windowStart = now
 			sentInWindow = 0
 			if suppressed > 0 then
@@ -473,6 +561,14 @@ function Analytics.newReporter(config: ReporterConfig)
 		return true
 	end
 
+	local function forgetRaws()
+		if rawCount > 0 then
+			table.clear(raws)
+			rawCount = 0
+		end
+	end
+
+	-- Forgets the error seen longest ago, and every raw message that led to it.
 	local function forgetOldest()
 		local oldestKey: string? = nil
 		local oldestSeen = math.huge
@@ -481,27 +577,99 @@ function Analytics.newReporter(config: ReporterConfig)
 				oldestKey, oldestSeen = key, entry.lastSeen
 			end
 		end
-		if oldestKey ~= nil then
-			entries[oldestKey] = nil
-			size -= 1
+		if oldestKey == nil then
+			return
+		end
+		entries[oldestKey] = nil
+		size -= 1
+		for raw, known in raws do
+			if known.key == oldestKey then
+				raws[raw] = nil
+				rawCount -= 1
+			end
 		end
 	end
 
+	-- `raw` scrubbed to `key` (an error that exists). The raw message seen longest ago makes room.
+	local function remember(raw: string, key: string)
+		local known = raws[raw]
+		if known ~= nil then
+			known.key, known.seen = key, sequence
+			return
+		end
+		if rawCount >= Analytics.MAX_RAW_KEYS then
+			local oldestRaw: string? = nil
+			local oldestSeen = math.huge
+			for other, entry in raws do
+				if entry.seen < oldestSeen then
+					oldestRaw, oldestSeen = other, entry.seen
+				end
+			end
+			if oldestRaw ~= nil then
+				raws[oldestRaw] = nil
+				rawCount -= 1
+			end
+		end
+		raws[raw] = { key = key, seen = sequence }
+		rawCount += 1
+	end
+
 	local function handle(message: any, trace: any, scriptPath: any): boolean
+		sequence += 1
+		local now = readClock()
+		local full = windowIsFull(now)
+
+		-- The cheap answers first: no scrub, no list of identities.
+		local raw: string? = nil
+		if version ~= nil then
+			local current = version()
+			if current ~= rawVersion then
+				rawVersion = current
+				forgetRaws() -- the same text may scrub differently now
+			end
+			if type(message) == "string" and #message <= Analytics.MAX_RAW_BYTES then
+				raw = message
+			end
+		end
+		local known = if raw ~= nil then raws[raw] else nil
+		local knownEntry = if known ~= nil then entries[known.key] else nil
+		if known ~= nil and knownEntry ~= nil then
+			local sentAt = knownEntry.lastSent
+			local recent = sentAt ~= nil and now >= sentAt and now - sentAt < Analytics.REPORT_INTERVAL_SECONDS
+			if recent or full then
+				known.seen = sequence
+				knownEntry.pending += 1
+				knownEntry.lastSeen = sequence
+				if not recent then
+					suppressed += 1 -- it was due, and the window dropped it
+				end
+				return false
+			end
+		elseif full then
+			suppressed += 1
+			return false
+		end
+
+		-- It may be reported, or it is not known yet: scrub it.
 		local who = identities()
-		local cleanMessage = Analytics.scrub(oneLine(message), who, Analytics.MAX_MESSAGE)
-		local now = clock()
+		local cleanMessage = scrub(oneLine(message), who, Analytics.MAX_MESSAGE)
+		if type(cleanMessage) ~= "string" then
+			error("scrub must return a string")
+		end
 		local entry = entries[cleanMessage]
 		if entry == nil then
 			if size >= Analytics.MAX_KEYS then
 				forgetOldest()
 			end
-			entry = { pending = 0, lastSent = nil, lastSeen = now }
+			entry = { pending = 0, lastSent = nil, lastSeen = sequence }
 			entries[cleanMessage] = entry
 			size += 1
 		end
+		if raw ~= nil then
+			remember(raw, cleanMessage)
+		end
 		entry.pending += 1
-		entry.lastSeen = now
+		entry.lastSeen = sequence
 		local lastSent = entry.lastSent
 		if lastSent ~= nil and now >= lastSent and now - lastSent < Analytics.REPORT_INTERVAL_SECONDS then
 			return false -- counted; it goes out with the next report of this error
@@ -510,9 +678,9 @@ function Analytics.newReporter(config: ReporterConfig)
 			"%s count=%d script=%s message=%s trace=%s",
 			Analytics.REPORT_PREFIX,
 			entry.pending,
-			Analytics.scrub(oneLine(scriptPath), who, Analytics.MAX_SCRIPT),
+			scrub(oneLine(scriptPath), who, Analytics.MAX_SCRIPT),
 			cleanMessage,
-			Analytics.scrub(oneLine(trace), who, Analytics.MAX_TRACE)
+			scrub(oneLine(trace), who, Analytics.MAX_TRACE)
 		)
 		if not send(now, line) then
 			return false
@@ -524,9 +692,9 @@ function Analytics.newReporter(config: ReporterConfig)
 
 	-- One error: the message, the stack trace and the full name of the script, as ScriptContext.Error gives them.
 	-- True when a line was sent to the sink. It never throws, whatever it is given and whatever the sink, the clock
-	-- or the identities do: a failure in here is dropped, and so is an error raised while it is reporting (the
-	-- error handler never reports itself). If the identities cannot be read nothing is sent: an unscrubbed report
-	-- is worse than none.
+	-- the identities or the version do: a failure in here is dropped, and so is an error raised while it is
+	-- reporting (the error handler never reports itself). If the identities or the version cannot be read nothing
+	-- is sent: an unscrubbed report is worse than none.
 	function reporter.report(_self: any, message: any, trace: any, scriptPath: any): boolean
 		if busy then
 			return false
@@ -540,6 +708,11 @@ function Analytics.newReporter(config: ReporterConfig)
 	-- How many distinct errors it remembers.
 	function reporter.size(_self: any): number
 		return size
+	end
+
+	-- How many raw messages it remembers (never more than MAX_RAW_KEYS; 0 without `config.version`).
+	function reporter.rawSize(_self: any): number
+		return rawCount
 	end
 
 	return reporter
