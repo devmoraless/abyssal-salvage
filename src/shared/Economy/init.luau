@@ -136,7 +136,22 @@ function Economy.upgrade(profile: any): UpgradeResult
 	return { ok = true, level = check.nextLevel, cost = check.cost }
 end
 
--- What the shop shows (the ProfileUpdated payload): coins, harpoon level, the backpack with each fish's price as the
+-- The two fields the HUD shows (the minimal ProfileUpdated payload): coins and harpoon level, never the backpack.
+function Economy.profileFields(profile: any): { coins: number, harpoonLevel: number }
+	local coins = 0
+	local level = 1
+	if type(profile) == "table" then
+		if isFiniteNumber(profile.coins) then
+			coins = profile.coins
+		end
+		if isFiniteNumber(profile.harpoonLevel) then
+			level = profile.harpoonLevel
+		end
+	end
+	return { coins = coins, harpoonLevel = level }
+end
+
+-- What the shop shows (the ShopUpdated payload): coins, harpoon level, the backpack with each fish's price as the
 -- server computes it, the total of a "sell all", and the next upgrade (nil at the top). A corrupt profile gives an empty
 -- snapshot rather than an error.
 function Economy.snapshot(profile: any)

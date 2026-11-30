@@ -141,6 +141,7 @@ return {
 			"EventStateChanged",
 			"LeaderboardUpdated",
 			"ProfileUpdated",
+			"ShopUpdated",
 			"ClaimDailyStreak",
 			"BuyMerchantItem",
 			"TradeRequest",

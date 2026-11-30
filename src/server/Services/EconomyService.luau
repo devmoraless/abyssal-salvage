@@ -5,7 +5,7 @@
 -- The client names a fish id (SellCatch) or asks for "sell all" / "upgrade" and nothing else: no price, no level, no
 -- amount. Each handler checks the rate limit, the argument type and that the player's profile is loaded, then asks
 -- Economy to decide. No handler yields between the check and the change, so two requests cannot both pay for one fish.
--- After any change the server pushes the new snapshot to that player through ProfileUpdated (the HUD and the shop read it).
+-- After any change the server pushes the new numbers to that player: the shop reads ShopUpdated, the HUD ProfileUpdated.
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -41,8 +41,16 @@ local function getEvent(name: string): RemoteEvent
 	return event
 end
 
+-- Sends the player what changed: the shop's own view (backpack, prices, next upgrade) through ShopUpdated, and the coins
+-- and harpoon level the HUD shows through the one producer of ProfileUpdated when it exists (DataService.push, AS-036).
+-- Without it (that task not merged yet) a minimal ProfileUpdated with just those two fields goes out, never the backpack.
 local function push(player: Player, profile: any)
-	getEvent("ProfileUpdated"):FireClient(player, Economy.snapshot(profile))
+	getEvent("ShopUpdated"):FireClient(player, Economy.snapshot(profile))
+	if type(dataService.push) == "function" then
+		dataService.push(player)
+	else
+		getEvent("ProfileUpdated"):FireClient(player, Economy.profileFields(profile))
+	end
 end
 
 -- The profile of a player who is still in the game and whose data is loaded, or nil.
@@ -142,6 +150,7 @@ function EconomyService.Init(deps: any)
 		getEvent(name)
 	end
 	getEvent("ProfileUpdated")
+	getEvent("ShopUpdated")
 end
 
 function EconomyService.Start()

@@ -3,7 +3,7 @@
 -- builds it, Close removes it. The SellNPC and UpgradeNPC ProximityPrompts open it (it listens to the prompt service
 -- itself when it loads, so no other file has to know about it).
 --
--- The client only shows numbers the server sent (ProfileUpdated carries the backpack with each fish's price and the next
+-- The client only shows numbers the server sent (ShopUpdated carries the backpack with each fish's price and the next
 -- upgrade) and asks through SellCatch, SellAll and UpgradeHarpoon. It decides nothing: a tapped button is a request.
 --
 -- Recipe: list. Hero: the sell total, the biggest text on the panel. Built only from the UI kit and the Theme.
@@ -44,7 +44,7 @@ local MAX_ROWS = 60 -- the backpack is capped well under this; a hostile payload
 local ShopScreen = {}
 
 local state: any = nil
-local latest: any = nil -- the last ProfileUpdated snapshot
+local latest: any = nil -- the last ShopUpdated snapshot
 local mode = "sell"
 local remotes: any = nil
 
@@ -312,7 +312,7 @@ task.spawn(function()
 		return
 	end
 	remotes = folder
-	local event = folder:WaitForChild("ProfileUpdated", 30)
+	local event = folder:WaitForChild("ShopUpdated", 30)
 	if event ~= nil then
 		(event :: RemoteEvent).OnClientEvent:Connect(onSnapshot)
 	end

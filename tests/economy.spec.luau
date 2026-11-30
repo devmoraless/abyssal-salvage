@@ -250,4 +250,20 @@ return {
 			assert(Remotes.events[name] == name, name .. " is a declared remote")
 		end
 	end,
+
+	the_hud_fields_never_carry_the_backpack_and_the_shop_has_its_own_remote = function()
+		local a = fish("a", "LanternFish", 5, "Normal")
+		local profile = profileWith(a)
+		profile.coins = 12
+		profile.harpoonLevel = 3
+		local fields = Economy.profileFields(profile)
+		assert(fields.coins == 12 and fields.harpoonLevel == 3, "coins and level")
+		assert((fields :: any).inventory == nil and (fields :: any).total == nil, "never the backpack")
+		local garbage = Economy.profileFields(7 :: any)
+		assert(garbage.coins == 0 and garbage.harpoonLevel == 1, "garbage gives the defaults")
+		assert(
+			Remotes.events.ShopUpdated == "ShopUpdated" and Remotes.direction.ShopUpdated == "S2C",
+			"ShopUpdated is S2C"
+		)
+	end,
 }
