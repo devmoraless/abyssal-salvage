@@ -12,7 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared:WaitForChild("Assets"))
 local RateLimit = require(Shared:WaitForChild("RateLimit"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Net = require(Shared:WaitForChild("Net"))
 local Showcase = require(Shared:WaitForChild("Showcase"))
 
 local ShowcaseService = {}
@@ -21,25 +21,6 @@ ShowcaseService.Priority = 20
 local dataService: any
 local limiter: RateLimit.Limiter
 local visuals: { [Player]: Model } = {}
-
--- Remotes are created idempotently under ReplicatedStorage.Remotes (the same way FishingService does it).
-local function getEvent(name: string): RemoteEvent
-	assert(Remotes.events[name] == name, "undeclared remote " .. name)
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "Remotes"
-		folder.Parent = ReplicatedStorage
-	end
-	local existing = folder:FindFirstChild(name)
-	if existing then
-		return existing :: RemoteEvent
-	end
-	local event = Instance.new("RemoteEvent")
-	event.Name = name
-	event.Parent = folder
-	return event
-end
 
 local function clearVisual(player: Player)
 	local model = visuals[player]
@@ -175,11 +156,11 @@ end
 function ShowcaseService.Init(deps: any)
 	dataService = deps.DataService
 	limiter = RateLimit.new(Showcase.RATE_LIMITS, os.clock)
-	getEvent("CarryCatch")
+	Net.getEvent(ReplicatedStorage, Instance.new, "CarryCatch")
 end
 
 function ShowcaseService.Start()
-	getEvent("CarryCatch").OnServerEvent:Connect(onCarry)
+	Net.getEvent(ReplicatedStorage, Instance.new, "CarryCatch").OnServerEvent:Connect(onCarry)
 	dataService.onLoaded(function(player: Player)
 		player.CharacterAdded:Connect(function()
 			task.defer(restore, player)
