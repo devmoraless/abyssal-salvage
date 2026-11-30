@@ -7,6 +7,7 @@
 -- Economy to decide. No handler yields between the check and the change, so two requests cannot both pay for one fish.
 -- After any change the server pushes the new snapshot to that player through ProfileUpdated (the HUD and the shop read it).
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -52,6 +53,33 @@ local function liveProfile(player: Player): any?
 	return dataService.get(player)
 end
 
+-- Is this player standing at `npcName` (SellNPC or UpgradeNPC)? The prompt only appears near the NPC on the client, but
+-- a client can fire the remote from anywhere, so the server measures. Fails closed: no map piece or no character, no sale.
+local function isNear(player: Player, npcName: string): boolean
+	local map = workspace:FindFirstChild("Map")
+	local rig = if map then map:FindFirstChild("CentralRig") else nil
+	local npc = if rig then rig:FindFirstChild(npcName) else nil
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if npc == nil or root == nil or not npc:IsA("PVInstance") or not root:IsA("BasePart") then
+		return false
+	end
+	return ((npc :: PVInstance):GetPivot().Position - (root :: BasePart).Position).Magnitude <= Economy.REACH_STUDS
+end
+
+-- The shared start of every handler: the player is still here, the rate limit allows it, they stand at the right NPC and
+-- their profile is loaded. The limiter runs after the leaver check so a request that arrives after PlayerRemoving cannot
+-- create a new entry for them.
+local function begin(player: Player, remote: string, npcName: string): any?
+	if player.Parent == nil or not limiter:allow(player.UserId, remote) then
+		return nil
+	end
+	if not isNear(player, npcName) then
+		return nil
+	end
+	return liveProfile(player)
+end
+
 local function afterSale(player: Player, profile: any, result: any)
 	if result.ok then
 		if result.wasCarried then
@@ -62,10 +90,10 @@ local function afterSale(player: Player, profile: any, result: any)
 end
 
 local function onSellCatch(player: Player, fishId: any)
-	if not limiter:allow(player.UserId, "SellCatch") or type(fishId) ~= "string" then
+	if type(fishId) ~= "string" then
 		return
 	end
-	local profile = liveProfile(player)
+	local profile = begin(player, "SellCatch", "SellNPC")
 	if profile == nil then
 		return
 	end
@@ -73,10 +101,7 @@ local function onSellCatch(player: Player, fishId: any)
 end
 
 local function onSellAll(player: Player)
-	if not limiter:allow(player.UserId, "SellAll") then
-		return
-	end
-	local profile = liveProfile(player)
+	local profile = begin(player, "SellAll", "SellNPC")
 	if profile == nil then
 		return
 	end
@@ -84,15 +109,28 @@ local function onSellAll(player: Player)
 end
 
 local function onUpgrade(player: Player)
-	if not limiter:allow(player.UserId, "UpgradeHarpoon") then
-		return
-	end
-	local profile = liveProfile(player)
+	local profile = begin(player, "UpgradeHarpoon", "UpgradeNPC")
 	if profile == nil then
 		return
 	end
 	if Economy.upgrade(profile).ok then
 		push(player, profile)
+	end
+end
+
+-- The snapshot is pushed when a player opens a shop, so fish caught since the last sale are on the list. The server hears
+-- the same prompt trigger the client does (the engine only fires it inside the prompt's activation distance).
+local function onPromptTriggered(prompt: ProximityPrompt, player: Player)
+	local current: Instance? = prompt.Parent
+	while current ~= nil do
+		if current.Name == "SellNPC" or current.Name == "UpgradeNPC" then
+			local profile = liveProfile(player)
+			if profile ~= nil then
+				push(player, profile)
+			end
+			return
+		end
+		current = current.Parent
 	end
 end
 
@@ -110,6 +148,7 @@ function EconomyService.Start()
 	getEvent("SellCatch").OnServerEvent:Connect(onSellCatch)
 	getEvent("SellAll").OnServerEvent:Connect(onSellAll)
 	getEvent("UpgradeHarpoon").OnServerEvent:Connect(onUpgrade)
+	ProximityPromptService.PromptTriggered:Connect(onPromptTriggered)
 	-- The HUD and the shop start from the real numbers, not from zeros.
 	dataService.onLoaded(function(player: Player, profile: any)
 		push(player, profile)

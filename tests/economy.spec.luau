@@ -226,6 +226,23 @@ return {
 		)
 	end,
 
+	sell_all_empties_the_same_inventory_table = function()
+		local profile = profileWith(fish("a", "LanternFish", 5, "Normal"), fish("b", "NeonRay", 30, "Normal"))
+		local held = profile.inventory
+		Economy.sellAll(profile)
+		assert(
+			profile.inventory == held and #held == 0,
+			"a reference held across a yield sees the backpack empty, not a stale copy"
+		)
+	end,
+
+	the_reach_for_the_server_check_is_a_sane_distance = function()
+		assert(
+			type(Economy.REACH_STUDS) == "number" and Economy.REACH_STUDS > 0 and Economy.REACH_STUDS < 100,
+			"REACH_STUDS"
+		)
+	end,
+
 	every_economy_remote_has_a_rate_limit = function()
 		for _, name in { "SellCatch", "SellAll", "UpgradeHarpoon" } do
 			local budget = Economy.RATE_LIMITS[name]

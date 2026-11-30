@@ -14,6 +14,10 @@ export type UpgradeResult = { ok: true, level: number, cost: number } | { ok: fa
 
 local Economy = {}
 
+-- How far from SellNPC or UpgradeNPC a player may be, in studs, for the server to accept a sale or an upgrade. The
+-- prompt's own activation distance is smaller; the margin covers lag and the size of the NPC.
+Economy.REACH_STUDS = 24
+
 -- Per-player budgets for the three remotes (RateLimit): a human taps a sell button a few times, never hundreds.
 Economy.RATE_LIMITS = {
 	SellCatch = { calls = 12, window = 10 },
@@ -94,7 +98,7 @@ function Economy.sellAll(profile: any): SellResult
 			wasCarried = true
 		end
 	end
-	profile.inventory = {}
+	table.clear(profile.inventory) -- the same table, so nothing holding it across a yield can see the fish twice
 	if wasCarried then
 		profile.carried = nil
 	end
