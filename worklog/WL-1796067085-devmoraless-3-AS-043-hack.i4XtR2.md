@@ -6,7 +6,7 @@
 - Why: reviewer's rebase alone still gives a budget per forward swing; a high-water rule alone stalls after one forward spike
 - Failing: none open
 - Commands: lune run tests analytics; selene src; stylua --check src tests; lune run tests; rojo build; design-lint; luau-lsp analyze; hand-run fuzz against main and 65e00bd
-- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/39; run .uak/bin/smoke
+- Next: Integrated in main: 5233473105a67608ef924b0d997d9b0aa69a9ec4 (recorded by devmoraless-2)
 
 ## History
 - 1796067085 | CLAIMED | devmoraless-3 | claim; next: write the three tests, then move the window and dedupe checks ahead of `scrub` | Harness: unknown | Model: unknown
@@ -16,3 +16,4 @@
 - 1796069452 | REVIEW | devmoraless-3 | checkpoint; next: Wait for re-review of SHA 3b50267 | Harness: unknown | Model: unknown
 - 1796069492 | REVIEW | devmoraless-3 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/39; evidence: lune run tests analytics: 29 passed, 0 failed (red at 65e00bd: 3 new tests failing on assertions, 6000 lines for the backwards and the alternating clock). selene src: 0 errors 0 warnings; stylua --check src tests: exit 0; lune run tests: 338 passed, 0 failed; rojo build: exit 0; design-lint PASS; luau-lsp analyze: exit 0. 6000 unique messages, lines main to branch: steadily backwards 6000 to 20; alternating +-1e9 6000 to 20; one jump back 40 to 20; one jump forward 40 to 40; NaN 20 to 20; infinity 20 to 20. Healthy clock, 300 seeds, 630218 reports each: 0 differences against main with no window full (291592 lines); 0 differences against 65e00bd with windows filling (521219 lines). Service not run in Studio. · red at 65e00bd: exit 1 (no assertion line recognized: the reviewer reads the log) · red at 65e00bd: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
 - 1796069810 | REVIEW | david-r | review; approve; SHA 3b502676218bbe6811e0e9c303afa915fdb70be3; reviewer david-r | Harness: claude-code | Model: claude-sonnet-5-5
+- 1796070414 | INTEGRATED | devmoraless-2 | integrate; recorded by devmoraless-2; PR https://github.com/devmoraless/abyssal-salvage/pull/39; merged 5233473105a67608ef924b0d997d9b0aa69a9ec4; proof ancestry | Harness: claude-code | Model: claude-sonnet-5-5
