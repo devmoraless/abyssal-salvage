@@ -37,3 +37,4 @@ Why: a reversible option after 15 min keeps work moving.
 - 1796063414 | AS-017 | BestiaryService added outside Paths (GetBestiary had no handler); 3 LOW findings left as debt | Why: a UI change would invalidate the critic verdict
 - 1796063839 | AS-022 | Spec has no criterion numbers: ids are section + bullet position (37). Items the code does not do yet are kept as GAP items; Roblox dashboard statements are marked unverified | Why: A reviewer can count coverage and the owner can tell a spec check from a known-risk check and from a missing feature
 - 1796063940 | AS-022 | none new | Why: -
+- 1796065683 | AS-041 | listeners run under pcall in a thread from an injected spawn (task.spawn in the service), catch notify placed after CatchRevealed and GlobalAnnouncement | Why: PedestalService.refresh can yield while building a trophy; inline would hold the fishing flow
