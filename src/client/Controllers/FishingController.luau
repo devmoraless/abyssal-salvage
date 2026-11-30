@@ -51,6 +51,7 @@ local FishingController = {}
 FishingController.Priority = 20
 
 local uiController: any
+local soundController: any -- deps.SoundController (AS-009): the sonar beep while waiting for a bite
 local events: any = nil
 local phase = "idle" -- idle | waiting | tension | submitted
 local game: any = nil -- the Minigame state during the tension
@@ -141,6 +142,9 @@ end
 -- a cast ends here (catch, cancel, timeout, death, refusal). `recastIn` is the seconds before the next cast: the cast
 -- cooldown, or the server's cooldown after giving up a bite.
 local function reset(recastIn: number)
+	if soundController then
+		soundController.stopSonar() -- every way out of a cast ends the beep (the SoundController also stops it on a bite)
+	end
 	phase = "idle"
 	game = nil
 	unbindSpace()
@@ -215,6 +219,9 @@ local function tryCast(screenPosition: Vector2)
 	end
 	castTier = Cast.zoneTier(MapLayout, result.Position)
 	events.RequestCast:FireServer(result.Position)
+	if soundController then
+		soundController.startSonar() -- the beep speeds up toward the longest possible wait (Feedback.beepInterval)
+	end
 	phase = "waiting"
 	deadline = os.clock() + WAIT_TIMEOUT_SECONDS
 	drawLine(root, result.Position)
@@ -354,6 +361,7 @@ end
 
 function FishingController.Init(deps: any)
 	uiController = deps.UIController
+	soundController = deps.SoundController
 end
 
 function FishingController.Start()
