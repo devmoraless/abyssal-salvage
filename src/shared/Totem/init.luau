@@ -25,7 +25,12 @@ export type Machine = typeof(setmetatable({} :: { _clock: Clock, _endsAt: number
 
 -- TO VALIDATE (spec.md, open questions: "the Totem's coin price", a human decides). EventsConfig.totem.coinPrice wins as
 -- soon as someone adds it there; until then this keeps the totem buyable and testable.
-Totem.DEFAULT_COIN_PRICE = 400
+-- How 250 was chosen, from the game's own numbers (expected coins per catch from the real spawn weights, about 2 catches
+-- a minute): zone 1 pays about 75 per catch, zone 2 about 320, zone 3 about 1,840. The totem lifts a player's income by
+-- about 20 % for 15 minutes (luck +15 % in zone 1 and +11 % in zone 2, plus faster bites), so 250 coins is paid back in
+-- about 8 minutes by a lone zone 1 player, sooner with more players or in the deeper zones. It costs a little over two
+-- Titanium Harpoons (120) and less than the Bioluminescent one (350).
+Totem.DEFAULT_COIN_PRICE = 250
 
 Totem.MAX_NAME_LENGTH = 32
 
