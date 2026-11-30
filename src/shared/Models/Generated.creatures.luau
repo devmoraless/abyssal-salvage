@@ -6,7 +6,7 @@
 -- Every `maxTriangles` is the budget asked from generate_mesh (STYLE.md: 3000 Common/Uncommon, 5000 Rare/Epic, 8000
 -- Mythic/Singularity); the count the generator really produced was measured and is in each .md file, always under it.
 -- `baseScale` brings the raw mesh (1 to 2.5 studs) to the in-game size of STYLE.md: the longest side is 5 studs for the
--- NeonRay, 4 for the SunkenRelic, 4.5 for the AstralJelly, 7 for the SpectralSquid, 6 for the ReactorCore, 9 for the
+-- NeonRay (try 3), 4 for the SunkenRelic, 4.5 for the AstralJelly, 7 for the SpectralSquid, 6 for the ReactorCore, 9 for the
 -- CrystalLeviathan, 8 for the ChronosAnomaly and 14 for the VoidDragon, the showpiece.
 -- `holdOffset` is half the final height (the top of the model): a first guess until the carry pose is checked in play.
 local MeshLoader = require("./MeshLoader")
@@ -14,12 +14,12 @@ local MeshLoader = require("./MeshLoader")
 local manifest: { [string]: MeshLoader.Entry } = {
 	NeonRay = {
 		kind = "creature",
-		meshId = "rbxassetid://136477993509419",
-		textureId = "rbxassetid://91472165866367",
-		prompt = "a wide deep-sea manta ray with broad wing tips and a short THICK stubby tail, an extremely dark near-black charcoal body with dark brown details only, absolutely no pink, no coral, no orange and no pale blue. Only a thin glowing line along the edge of the wings and the two eyes are bright cyan (#00E5C8), everything else is dark and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, seen from above and in front, centered, no text, no humans, no background.",
+		meshId = "rbxassetid://124934990238381",
+		textureId = "rbxassetid://97973406462288",
+		prompt = "a deep-sea manta ray with a pitch-black matte body and deep black wings, broad wing tips and a short THICK stubby tail, night-time black silhouette, dark moody muted deep-sea game art, absolutely no grey, no white, no lavender, no tan, no brown patches and no pale colors. Only a thin glowing line along the edge of the wings and the two small eyes are bright glowing cyan (#00E5C8), everything else is black and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, seen from above and in front, centered, no text, no humans, no background.",
 		maxTriangles = 3000,
-		baseScale = 2.026,
-		holdOffset = { 0, 0.6, 0 },
+		baseScale = 1.786,
+		holdOffset = { 0, 0.65, 0 },
 		generatedAt = "2026-11-30",
 		status = "approved",
 	},
