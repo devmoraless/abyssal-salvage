@@ -694,3 +694,118 @@ taking screenshots, one agent at a time (`plan.md` §Studio MCP). Every visual t
 - **Tests:** the_cast_cooldown_respects_the_servers_rate_limit
 - **Verify:** `lune run tests minigame`
 - **Next step:** write the cooldown test against `Fishing.RATE_LIMITS`, then fix the three items in the controller
+
+## AS-038 · A save that reports its result, so a purchase can be confirmed
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 60 min
+- **Rubric / Spec:** security review of AS-018 (PR #29) · spec §Economy and monetization · `plan.md` §Data, §Threat model
+- **Depends on:** None
+- **Uses contract:** AS-005, AS-018, AS-030
+- **Paths:** src/shared/Profile/, src/server/Services/DataService.luau, tests/datastore.spec.luau, tests/profile.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - `DataService.save(player)` writes the player's live profile now and returns `true` only when the write happened with the session lock held; it returns `false` when there is no loaded profile, the player left, the server is closing, the lock was lost or the DataStore failed. It never throws
+  - It goes through the same `ProfileStore` save as the auto-save (UpdateAsync, retries, the lock check); it adds no second way to write a profile and changes nothing in load, auto-save, leave or `BindToClose`
+  - Two saves of one player at once do not interleave: the second waits for the first or is refused, and the DataStore request budget is respected (To validate: a minimum interval between forced saves per player)
+  - `MonetizationService` already calls `deps.DataService.save(player)` when it exists and needs exactly `true`: with this task a product receipt can be granted. Until a human fills a product ID in `MonetizationConfig` nothing is on sale
+  - Reviewed by `security-reviewer`
+- **Tests:** save_reports_true_only_after_a_write_with_the_lock_held, save_reports_false_when_the_lock_was_lost, save_reports_false_when_the_store_fails, two_saves_at_once_do_not_interleave
+- **Verify:** `lune run tests profile && lune run tests datastore`
+- **Next step:** write the four tests against the Fake store in `tests/datastore.spec.luau`, then expose the result of `ProfileStore.save` through `DataService.save`
+
+## AS-039 · One client listener for the profile, so the visor bonus works from the first cast
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 45 min
+- **Rubric / Spec:** security review of AS-036 (PR #26) · AS-036 acceptance (the fishing client gets the harpoon level)
+- **Depends on:** AS-036
+- **Uses contract:** AS-004, AS-008, AS-036
+- **Paths:** src/shared/ClientState/, src/client/Controllers/HudController.luau, src/client/Controllers/FishingController.luau, src/client/ui/hud/, tests/clientstate.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - Today the HUD and the fishing controller each connect to `ProfileUpdated`. The event fired when the profile loads is queued and delivered to the first connection only, so a returning player with harpoon level 2 or more may see the right HUD and get no visor bonus until the next tip, sale or upgrade
+  - Exactly one script connects to `ProfileUpdated`. It keeps the last payload in a pure store, `ClientState`, that replays the current value to whoever subscribes later; the HUD and the fishing controller read coins and the harpoon level from it
+  - The payload is still treated as untrusted: a missing field or a wrong type keeps the previous value
+  - The two stale comments are fixed (`ui/hud/init.luau:168`, `FishingController.luau:351`)
+  - Checked in Studio: join with a stored profile at harpoon level 2 or more and cast at once; the tension bar has the bonus width
+- **Tests:** a_late_subscriber_gets_the_current_value, every_subscriber_hears_an_update, a_bad_payload_keeps_the_previous_value
+- **Verify:** `lune run tests clientstate`
+- **Next step:** write the store in `tests/clientstate.spec.luau`, then move both listeners to it
+
+## AS-040 · Every service creates its remotes through Net
+
+- **Type:** refactor
+- **Priority:** P2
+- **Estimate:** 45 min
+- **Rubric / Spec:** review of AS-033 (PR #23) · `plan.md` §Contracts
+- **Depends on:** AS-033
+- **Uses contract:** AS-002, AS-033
+- **Paths:** src/server/Services/EconomyService.luau, src/server/Services/EventService.luau, src/server/Services/LeaderboardService.luau, src/server/Services/PedestalService.luau, src/server/Services/StreakService.luau, src/server/Services/TotemService.luau, tests/net.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - The six services that still carry their own `getEvent` copy use `Net.getEvent(ReplicatedStorage, Instance.new, name)` instead; no local copy is left in `src/server/Services`
+  - Nothing else in those files changes: same remote names, same order, same handlers, rate limits and validation
+  - A test reads the service sources and fails when a file under `src/server/Services` creates a RemoteEvent or a RemoteFunction without `Net`
+- **Tests:** no_service_creates_a_remote_by_itself
+- **Verify:** `lune run tests net`
+- **Next step:** write the source-reading test, watch it name the six files, then swap the helper in each
+
+## AS-041 · Fishing tells the other services about a cast and a catch
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 45 min
+- **Rubric / Spec:** reviews of AS-011 (PR #22), AS-013 (PR #20) and AS-021 (PR #28) · `.uak/PROJECT.md` (first catch within 60 s, measured by the funnel)
+- **Depends on:** None
+- **Uses contract:** AS-007, AS-011, AS-013, AS-021
+- **Paths:** src/shared/Fishing/, src/server/Services/FishingService.luau, tests/fishing.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - After an accepted cast the service calls `AnalyticsService.step(player, "first_cast")`, so the funnel counts a player who casts and never catches
+  - After a catch is stored it calls `AnalyticsService.step(player, "first_catch")`, `LeaderboardService.report(player, fish)` and `PedestalService.refresh(player)`, so the board, the trophy and the funnel change at once and not on their next timer tick
+  - Each call goes through `deps`, is skipped when the service or the function is missing, and runs protected: a listener that errors never loses the catch, never reaches the player as a refusal and never stops the other listeners. The order and the protection are a pure, tested function in `Fishing`
+  - No fishing rule changes: same checks, rate limits, cooldowns and strikes
+- **Tests:** after_a_catch_every_listener_is_told_once, a_listener_that_errors_does_not_stop_the_others, a_missing_listener_is_skipped
+- **Verify:** `lune run tests fishing`
+- **Next step:** write the three tests for the pure notifier, then call it in `onRequestCast` and `onSubmitExtraction`
+
+## AS-042 · Paid effects are granted once, and loops survive an error
+
+- **Type:** feature
+- **Priority:** P1
+- **Estimate:** 60 min
+- **Rubric / Spec:** security review of AS-018 (PR #29) · reviews of AS-013, AS-011, AS-014 and AS-021
+- **Depends on:** AS-040
+- **Uses contract:** AS-014, AS-015, AS-018
+- **Paths:** src/shared/Events/, src/shared/Totem/, src/shared/Purchases/, src/server/Services/EventService.luau, src/server/Services/TotemService.luau, src/server/Services/MonetizationService.luau, src/server/Services/LeaderboardService.luau, src/server/Services/PedestalService.luau, tests/events.spec.luau, tests/totem.spec.luau, tests/purchases.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - `TotemService.activateByProduct` and `EventService.summonCrimsonTide` cannot throw after their effect was applied: the announcement and the publish that follow run protected. Today a throw there makes `ProcessReceipt` answer `NotProcessedYet`, and the retry grants the effect a second time
+  - `MonetizationService.Start` warns once, naming the product, when a product ID above 0 is configured and `DataService.save` does not exist, so the problem shows before a player pays and not at the first receipt
+  - The timer loops of `EventService`, `LeaderboardService` and `PedestalService` run each tick, and in `PedestalService` each pedestal, protected: one error is warned and the loop goes on
+  - Reviewed by `security-reviewer`
+- **Tests:** an_announcement_that_fails_does_not_undo_or_repeat_the_activation, a_publish_that_fails_does_not_repeat_the_summon, a_product_on_sale_without_a_confirmed_save_is_reported
+- **Verify:** `lune run tests events && lune run tests totem && lune run tests purchases`
+- **Next step:** write the three tests, moving the "apply, then tell" order into the pure modules where it is not there yet
+
+## AS-043 · Analytics: cheap under an error storm, and nothing missed on leave
+
+- **Type:** feature
+- **Priority:** P2
+- **Estimate:** 45 min
+- **Rubric / Spec:** review of AS-021 (PR #28)
+- **Depends on:** None
+- **Uses contract:** AS-021
+- **Paths:** src/shared/Analytics/, src/server/Services/AnalyticsService.luau, tests/analytics.spec.luau
+- **Freeze-Allowed:** no
+- **Acceptance:**
+  - The reporter decides whether an error can be reported before it pays for scrubbing: when the window is full, or the same raw message was just seen, it only counts. Measured in Lune, 30 players erroring every frame cost less per error than today (0.28 ms for one repeated message on the review machine)
+  - A player's profile is observed one last time when they leave, so a first catch or a first sale in the last two seconds of a session is logged
+  - The 2 s observe tick runs protected; a clock that returns NaN cannot make the key table grow past its cap
+  - Scrubbing rules and what a report contains do not change
+- **Tests:** a_full_window_skips_the_scrub, a_step_reached_just_before_leaving_is_logged, a_nan_clock_cannot_grow_the_keys
+- **Verify:** `lune run tests analytics`
+- **Next step:** write the three tests, then move the window and dedupe checks ahead of `scrub`
