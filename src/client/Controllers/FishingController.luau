@@ -23,6 +23,7 @@ local Cast = require(Shared:WaitForChild("Minigame"):WaitForChild("Cast"))
 local MapLayout = require(Shared:WaitForChild("MapLayout"))
 local Theme = require(Shared:WaitForChild("Theme"))
 local EquipmentConfig = require(Shared:WaitForChild("Config"):WaitForChild("EquipmentConfig"))
+local ClientState = require(Shared:WaitForChild("ClientState"))
 local ui = script.Parent.Parent:WaitForChild("ui")
 local MinigameScreen = require(ui:WaitForChild("minigame"))
 local HUD = require(ui:WaitForChild("hud"))
@@ -57,7 +58,6 @@ local phase = "idle" -- idle | waiting | tension | submitted
 local game: any = nil -- the Minigame state during the tension
 local deadline = 0
 local cooldownUntil = 0
-local harpoonLevel = 1
 local holds: { [any]: boolean } = {}
 local line: { Instance } = {}
 local castTier: number? = nil -- the DepthTier of the zone of the last cast, to explain a refusal
@@ -228,9 +228,12 @@ local function tryCast(screenPosition: Vector2)
 	MinigameScreen.showWaiting(cancel)
 end
 
+-- The harpoon level sets the visor size. It is read from the shared ClientState store when the bite arrives: the store
+-- holds what the server last sent over ProfileUpdated (when the profile loads, then after a tip, a sale or an upgrade)
+-- and level 1 until then. This controller does not connect to that remote (AS-039).
 local function visorBonus(): number
 	local harpoons = EquipmentConfig.harpoons
-	local harpoon = harpoons[math.clamp(math.floor(harpoonLevel), 1, #harpoons)]
+	local harpoon = harpoons[math.clamp(math.floor(ClientState.get().harpoonLevel), 1, #harpoons)]
 	return harpoon.viewerBonus
 end
 
@@ -347,16 +350,6 @@ local function setup()
 
 	-- Dying or leaving ends the session on the server too.
 	Players.LocalPlayer.CharacterRemoving:Connect(cancel)
-
-	-- The harpoon level sets the visor size. The server's ProfileUpdated carries it (nothing fires it yet: level 1 until then).
-	local profileUpdated = remotes:WaitForChild("ProfileUpdated", 30) :: RemoteEvent?
-	if profileUpdated then
-		profileUpdated.OnClientEvent:Connect(function(payload: any)
-			if type(payload) == "table" and type(payload.harpoonLevel) == "number" then
-				harpoonLevel = payload.harpoonLevel
-			end
-		end)
-	end
 end
 
 function FishingController.Init(deps: any)
