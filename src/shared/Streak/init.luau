@@ -94,6 +94,22 @@ function Streak.claim(profile: any, now: any): ClaimResult
 	return { ok = true, day = status.nextDay, reward = paid }
 end
 
+-- The short message (Spanish, shown as a toast through the Notice remote) for a refused claim, or nil when there is nothing
+-- to tell the player. A successful claim has its own message, built from the result.
+function Streak.refusalNotice(reason: any): { text: string, tone: string }?
+	if reason == "already_claimed" then
+		return { text = "Ya reclamaste tu recompensa de hoy. Vuelve mañana.", tone = "warning" }
+	end
+	return nil
+end
+
+function Streak.claimedNotice(result: any): { text: string, tone: string }?
+	if type(result) ~= "table" or result.ok ~= true then
+		return nil
+	end
+	return { text = string.format("Racha diaria, día %d: +$%d.", result.day, result.reward), tone = "success" }
+end
+
 -- What the screen draws: seven rows (claimed, today, upcoming), whether the button works, and the hero reward (today's
 -- when it can be claimed, tomorrow's once it was). A corrupt streak draws seven upcoming rows and cannot claim.
 function Streak.view(streak: any, now: any): View

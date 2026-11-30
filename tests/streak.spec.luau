@@ -171,4 +171,28 @@ return {
 		local safe = Streak.view({ day = 99, lastUtcDay = 0 / 0 } :: any, at(BASE))
 		assert(#safe.rows == 7 and safe.canClaim == false, "a corrupt streak cannot claim and still draws seven rows")
 	end,
+
+	the_toasts_say_what_happened = function()
+		local p = profile(2, BASE)
+		local claimed = Streak.claimedNotice(Streak.claim(p, at(BASE + 1)))
+		assert(claimed ~= nil and claimed.tone == "success", "a successful claim has a success toast")
+		assert(string.find(claimed.text, "día 3", 1, true) ~= nil, "it names the day")
+		assert(string.find(claimed.text, "$" .. REWARDS[3], 1, true) ~= nil, "and the coins")
+		local again = Streak.refusalNotice(Streak.claim(p, at(BASE + 1, 5)).reason)
+		assert(
+			again ~= nil and again.tone == "warning" and string.find(again.text, "mañana", 1, true) ~= nil,
+			"a second claim says come back tomorrow"
+		)
+		assert(
+			Streak.refusalNotice("corrupt_profile") == nil and Streak.refusalNotice("bad_clock") == nil,
+			"no toast for what the player cannot fix"
+		)
+		assert(
+			Streak.claimedNotice({ ok = false, reason = "x" }) == nil and Streak.claimedNotice(5) == nil,
+			"no success toast for a refusal"
+		)
+		for _, notice in { claimed, again } do
+			assert(#notice.text < 160 and string.find(notice.text, "%c") == nil, "short plain text")
+		end
+	end,
 }
