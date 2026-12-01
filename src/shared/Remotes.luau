@@ -34,7 +34,7 @@ local Remotes = {
 		TradeSetOffer = "TradeSetOffer", -- C2S tradeId: number, fishIds: { string } (up to 6 of the sender's own fish; clears both confirmations)
 		TradeConfirm = "TradeConfirm", -- C2S tradeId: number, revision: number (the offer the player was looking at)
 		TradeCancel = "TradeCancel", -- C2S tradeId: number
-		TradeStateChanged = "TradeStateChanged", -- S2C { trade: { id, state, partner, partnerName, incoming, mine, theirs, myConfirmed, theirConfirmed, revision, backpack } } or { closed = true, reason: string }
+		TradeStateChanged = "TradeStateChanged", -- S2C { trade: { id, state, partner, partnerName, incoming, mine, theirs, myConfirmed, theirConfirmed, revision, settle (whole seconds before a confirmation counts), backpack } } or { closed = true, reason: string }
 		Notice = "Notice", -- S2C { text: string, tone: string? } a short message on that player's screen (a toast)
 	},
 	-- RemoteFunctions: the client asks for a snapshot, the server answers (never trust what the client sends back).

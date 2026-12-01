@@ -501,6 +501,82 @@ return {
 		)
 	end,
 
+	totals_count_the_fish_and_add_their_value = function()
+		local list = { fish("a1", "NeonRay", 40), fish("a2", "AstralJelly", 80) }
+		list[2].value = 5200
+		local totals = Trade.totals(list)
+		assert(totals.count == 2 and totals.value == 5250, "two fish, 50 + 5200")
+		local none = Trade.totals({})
+		assert(none.count == 0 and none.value == 0, "nothing offered is zero, not nil")
+		local mixed = Trade.totals({ fish("a1", "NeonRay", 40), "x", { value = "9" }, false } :: any)
+		assert(mixed.count == 1 and mixed.value == 50, "rows that are not fish are skipped")
+		local bad = Trade.totals("x" :: any)
+		assert(bad.count == 0 and bad.value == 0, "a list that is not a table is empty")
+	end,
+
+	-- The scam: the other player looks at a good offer, you swap it for a bad one in the same instant and confirm, and the
+	-- Confirm button under their finger now carries the new revision. The server gives them time to read.
+	a_confirm_right_after_an_offer_change_is_refused_until_it_settles = function()
+		local clock, set = newClock(1000)
+		local trades = Trade.new(clock, { settleSeconds = Trade.SETTLE_SECONDS })
+		local ana, beto = pair()
+		local id = opened(trades)
+		assert(trades:setOffer(ANA, id, { "a1" }, ana.inventory).ok == true, "Ana offers a1")
+		assert(trades:setOffer(BETO, id, { "b1" }, beto.inventory).ok == true, "Beto offers b1")
+		set(1000 + Trade.SETTLE_SECONDS)
+		-- Ana swaps her offer for another fish and confirms at once.
+		local changed = trades:setOffer(ANA, id, { "a2" }, ana.inventory)
+		local early = trades:confirm(ANA, id, changed.revision)
+		assert(early.ok == false and early.reason == "too_soon", "nobody confirms in the instant the offer changed")
+		local theirs = trades:confirm(BETO, id, changed.revision)
+		assert(theirs.ok == false and theirs.reason == "too_soon", "the other player has time to read too")
+		assert(trades:view(id, BETO).myConfirmed == false, "a refused confirmation does not count")
+		set(1000 + Trade.SETTLE_SECONDS + Trade.SETTLE_SECONDS - 1)
+		assert(trades:confirm(BETO, id, changed.revision).reason == "too_soon", "still inside the wait")
+		set(1000 + 2 * Trade.SETTLE_SECONDS)
+		assert(trades:confirm(BETO, id, changed.revision).ok == true, "after the wait a confirmation counts")
+		-- A machine built without the wait (the default) keeps confirming at once: the rule is the service's choice.
+		local plain = Trade.new((newClock(1000)))
+		local plainId = opened(plain)
+		local offer = plain:setOffer(ANA, plainId, { "a1" }, ana.inventory)
+		assert(plain:confirm(ANA, plainId, offer.revision).ok == true, "no wait configured, no wait enforced")
+	end,
+
+	the_view_says_how_many_seconds_are_left_before_a_confirmation_counts = function()
+		local clock, set = newClock(1000)
+		local trades = Trade.new(clock, { settleSeconds = 3 })
+		local ana = pair()
+		local id = opened(trades)
+		assert(trades:view(id, ANA).settle == 0, "nothing offered yet, nothing to wait for")
+		trades:setOffer(ANA, id, { "a1" }, ana.inventory)
+		assert(trades:view(id, BETO).settle == 3, "three seconds from the change")
+		set(1001.5)
+		assert(trades:view(id, BETO).settle == 2, "a part of a second still counts as one more (1.5 left rounds up)")
+		set(1004)
+		assert(trades:view(id, ANA).settle == 0, "the wait is over")
+	end,
+
+	the_player_who_gave_more_is_saved_first_so_a_crash_cannot_duplicate_a_fish = function()
+		local function offer(value: number): { any }
+			local row = fish("x", "NeonRay", 40)
+			row.value = value
+			return { row }
+		end
+		local order = Trade.saveOrder(ANA, BETO, offer(100), offer(5200))
+		assert(order[1] == BETO and order[2] == ANA, "Beto gave the most: he is saved first")
+		order = Trade.saveOrder(ANA, BETO, offer(5200), offer(100))
+		assert(order[1] == ANA and order[2] == BETO, "Ana gave the most: she is saved first")
+		order = Trade.saveOrder(ANA, BETO, {}, offer(100))
+		assert(order[1] == BETO, "a gift: the giver is saved first, not the one who confirmed last")
+		order = Trade.saveOrder(ANA, BETO, offer(70), offer(70))
+		assert(order[1] == ANA and order[2] == BETO, "a tie keeps the asker first")
+	end,
+
+	the_wait_before_confirming_has_a_message_for_the_player = function()
+		local notice = Trade.notice("too_soon")
+		assert(notice ~= nil and notice.tone == "warning" and #notice.text > 0, "too_soon explains itself")
+	end,
+
 	idle_and_unanswered_trades_expire = function()
 		local clock, set = newClock(1000)
 		local trades = Trade.new(clock)

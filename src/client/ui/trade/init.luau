@@ -17,6 +17,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CreaturesConfig = require(Shared:WaitForChild("Config"):WaitForChild("CreaturesConfig"))
 local Theme = require(Shared:WaitForChild("Theme"))
+local Trade = require(Shared:WaitForChild("Trade"))
 local Kit = require("./kit")
 
 -- Player-visible text, in Spanish.
@@ -36,6 +37,7 @@ local TEXT = {
 	remove = "Quitar",
 	confirm = "Confirmar",
 	confirmed = "Confirmado",
+	settling = "Revisa (%ds)",
 	statusMine = "Tú: %s",
 	statusTheirs = "%s: %s",
 	yes = "confirmó",
@@ -44,13 +46,19 @@ local TEXT = {
 	rowMutated = "%s (%s) · %.1f kg · $%d",
 	showMine = "Mis peces",
 	showTheirs = "Lo que recibo",
+	gives = "Das: %s",
+	receives = "Recibes: %s",
+	summary = "%d %s · $%d",
+	fishOne = "pez",
+	fishMany = "peces",
+	nothingSide = "nada",
 }
 
 local PANEL_WIDTH = 300
 -- Of the screen height. Higher than the shop's: a trade has two lists and a modal covers the HUD anyway; only the bottom
 -- third of a phone (thumbstick and jump button) has to stay free.
 local PANEL_TOP = 0.08
-local CHROME_HEIGHT = 205 -- design px of the panel that is not the scrolling body: title, header, status, buttons, padding
+local CHROME_HEIGHT = 265 -- design px of the panel that is not the scrolling body: title, header, summary, status, buttons
 local MAX_OFFER = 6 -- the server's limit (Trade.MAX_OFFER): only for the counter
 local MAX_ROWS = 60
 
@@ -260,6 +268,34 @@ local function buildOpen(kit: any, panel: any, view: any)
 		end
 	end
 
+	-- What you give against what you receive, on both tabs, right above Confirm: the lists show one side at a time, but
+	-- nobody should confirm a swap without seeing both. An empty side reads "nada" in the warning tone.
+	local function summaryLine(template: string, name: string, list: { any })
+		local totals = Trade.totals(list)
+		local empty = totals.count == 0
+		kit.Label({
+			text = string.format(
+				template,
+				if empty
+					then TEXT.nothingSide
+					else string.format(
+						TEXT.summary,
+						totals.count,
+						if totals.count == 1 then TEXT.fishOne else TEXT.fishMany,
+						totals.value
+					)
+			),
+			size = "body",
+			font = "number",
+			tone = if empty then "warning" else "text",
+			fit = true,
+			name = name,
+			parent = panel,
+		})
+	end
+	summaryLine(TEXT.gives, "SummaryGive", mine)
+	summaryLine(TEXT.receives, "SummaryReceive", theirs)
+
 	kit.Label({
 		text = string.format(TEXT.statusMine, if view.myConfirmed then TEXT.yes else TEXT.no)
 			.. "  ·  "
@@ -274,10 +310,26 @@ local function buildOpen(kit: any, panel: any, view: any)
 		name = "Status",
 		parent = panel,
 	})
-	local canConfirm = (#mine + #theirs) > 0 and not view.myConfirmed
+	-- The server refuses a confirmation for a few seconds after any offer change, so there is time to read what it is now:
+	-- the button looks unavailable until then and the screen redraws itself when the wait is over.
+	local waitLeft = if type(latest) == "table" and type(latest.unlockAt) == "number"
+		then math.max(0, latest.unlockAt - os.clock())
+		else 0
+	if waitLeft > 0 then
+		local current = latest
+		task.delay(waitLeft + 0.05, function()
+			if state ~= nil and latest == current then
+				build()
+			end
+		end)
+	end
+	local canConfirm = (#mine + #theirs) > 0 and not view.myConfirmed and waitLeft <= 0
 	addActions(kit, panel, {
 		{
-			text = if view.myConfirmed then TEXT.confirmed else TEXT.confirm,
+			text = if view.myConfirmed
+				then TEXT.confirmed
+				elseif waitLeft > 0 then string.format(TEXT.settling, math.ceil(waitLeft))
+				else TEXT.confirm,
 			kind = if canConfirm then "primary" else "secondary", -- looks unavailable until it can be pressed
 			name = "Confirm",
 			onClick = function()
@@ -410,6 +462,9 @@ local function onState(payload: any)
 		return
 	end
 	latest = payload
+	-- The server's `settle` is whole seconds left before a confirmation counts: remember when that is on this clock.
+	local settle = payload.trade.settle
+	payload.unlockAt = os.clock() + (if type(settle) == "number" then settle else 0)
 	if state == nil then
 		TradeScreen.Open()
 	else

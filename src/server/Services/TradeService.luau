@@ -149,6 +149,8 @@ local function attemptSwap(id: number, aId: number, bId: number)
 		sendClosed(bId, "cancelled")
 		return
 	end
+	-- What each side offers, read before the swap removes the trade: it decides who is saved first.
+	local askerView = trades:view(id, aId)
 	local result = trades:swap(id, { [aId] = profileA, [bId] = profileB }, {
 		infinite = { [aId] = infiniteStorage(a), [bId] = infiniteStorage(b) },
 	})
@@ -192,15 +194,41 @@ local function attemptSwap(id: number, aId: number, bId: number)
 		sendClosed(aId, "done")
 		sendClosed(bId, "done")
 	end)
-	-- Save both now rather than at the next auto-save, so a crash costs as little as possible.
-	task.spawn(function()
-		for _, player in { a, b } do
-			guarded("saving after a trade", function()
-				if type(dataService.save) == "function" and dataService.save(player) ~= true then
-					warn("[TradeService] the profile of " .. player.Name .. " was not saved after a trade")
-				end
-			end)
+	-- Save both now rather than at the next auto-save. The two profiles are two DataStore keys written one after the
+	-- other, so the player who gave the most is saved first (and a failed save is tried once more): a crash in between
+	-- then loses a trade at worst, it cannot leave a fish in two saved profiles.
+	local first, second = a, b
+	if askerView ~= nil then
+		local order = Trade.saveOrder(aId, bId, askerView.mine, askerView.theirs)
+		if order[1] == bId then
+			first, second = b, a
 		end
+	end
+	task.spawn(function()
+		local giverSaved = false
+		guarded("saving after a trade", function()
+			if type(dataService.save) ~= "function" then
+				return
+			end
+			giverSaved = dataService.save(first) == true
+			if not giverSaved then
+				task.wait(1)
+				giverSaved = dataService.save(first) == true
+			end
+			if not giverSaved then
+				warn("[TradeService] the profile of " .. first.Name .. " was not saved after a trade")
+			end
+		end)
+		-- If the giver could not be saved, saving the receiver now could leave a fish in two saved profiles: leave both to
+		-- the auto-save instead.
+		if not giverSaved then
+			return
+		end
+		guarded("saving after a trade", function()
+			if dataService.save(second) ~= true then
+				warn("[TradeService] the profile of " .. second.Name .. " was not saved after a trade")
+			end
+		end)
 	end)
 end
 
@@ -345,7 +373,7 @@ function TradeService.Init(deps: any)
 	dataService = deps.DataService
 	showcaseService = deps.ShowcaseService
 	monetizationService = deps.MonetizationService
-	trades = Trade.new(os.clock)
+	trades = Trade.new(os.clock, { settleSeconds = Trade.SETTLE_SECONDS })
 	limiter = RateLimit.new(LIMITS, os.clock)
 	stateChanged = Net.getEvent(ReplicatedStorage, Instance.new, "TradeStateChanged")
 	for name in LIMITS do

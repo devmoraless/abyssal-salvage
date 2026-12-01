@@ -28,7 +28,7 @@ local EconomyConfig = require("./Config/EconomyConfig")
 local Profile = require("./Profile")
 
 export type Clock = () -> number
-export type Config = { requestSeconds: number?, idleSeconds: number?, maxOffer: number? }
+export type Config = { requestSeconds: number?, idleSeconds: number?, maxOffer: number?, settleSeconds: number? }
 export type Fish = { id: string, speciesId: string, kg: number, mutationId: string, value: number, caughtAt: number }
 
 local Trade = {}
@@ -40,6 +40,9 @@ Trade.REQUEST_SECONDS = 30
 Trade.IDLE_SECONDS = 10 * 60
 -- Fish per side. TO VALIDATE.
 Trade.MAX_OFFER = 6
+-- Seconds after any offer change before a confirmation counts: the other player needs time to read what changed. The
+-- machine itself waits only when told to (Config.settleSeconds); TradeService passes this. TO VALIDATE.
+Trade.SETTLE_SECONDS = 3
 
 local MAX_ID_LENGTH = 64
 
@@ -53,6 +56,7 @@ type Session = {
 	revision: number,
 	createdAt: number,
 	lastActivity: number,
+	changedAt: number, -- when an offer last changed (-inf: never)
 }
 
 export type Machine = typeof(setmetatable(
@@ -61,6 +65,7 @@ export type Machine = typeof(setmetatable(
 		_requestSeconds: number,
 		_idleSeconds: number,
 		_maxOffer: number,
+		_settleSeconds: number,
 		_sessions: { [number]: Session },
 		_byUser: { [number]: number },
 		_next: number,
@@ -135,6 +140,7 @@ function Trade.new(clock: Clock, config: Config?): Machine
 		_requestSeconds = settings.requestSeconds or Trade.REQUEST_SECONDS,
 		_idleSeconds = settings.idleSeconds or Trade.IDLE_SECONDS,
 		_maxOffer = settings.maxOffer or Trade.MAX_OFFER,
+		_settleSeconds = settings.settleSeconds or 0,
 		_sessions = {},
 		_byUser = {},
 		_next = 0,
@@ -203,6 +209,7 @@ function Trade.request(self: Machine, from: any, to: any): any
 		revision = 0,
 		createdAt = now,
 		lastActivity = now,
+		changedAt = -math.huge,
 	}
 	self._sessions[session.id] = session
 	self._byUser[from] = session.id
@@ -288,6 +295,7 @@ function Trade.setOffer(self: Machine, userId: any, id: any, fishIds: any, inven
 		return { ok = false, reason = "unavailable" }
 	end
 	session.offers[userId] = offered
+	session.changedAt = now
 	clearConfirmations(session)
 	session.lastActivity = now
 	return { ok = true, revision = session.revision }
@@ -316,6 +324,11 @@ function Trade.confirm(self: Machine, userId: any, id: any, revision: any): any
 	local now = read(self._clock)
 	if now == nil then
 		return { ok = false, reason = "unavailable" }
+	end
+	-- Not in the instants after an offer changed: the other player has to be able to read what it is now. The
+	-- confirmation of whoever changed it waits too, so nobody can swap the offer and confirm in one move.
+	if now - session.changedAt < self._settleSeconds then
+		return { ok = false, reason = "too_soon" }
 	end
 	session.confirmed[userId] = true
 	session.lastActivity = now
@@ -380,8 +393,15 @@ function Trade.view(self: Machine, id: any, userId: any): any?
 		return nil
 	end
 	local them = other(session, userId :: number)
+	-- Whole seconds before a confirmation counts (0 when it can be pressed now): a part of a second counts as one.
+	local settle = 0
+	local now = read(self._clock)
+	if session.state == "open" and now ~= nil then
+		settle = math.max(0, math.ceil(self._settleSeconds - (now - session.changedAt))) -- changedAt is -inf until an offer
+	end
 	return {
 		id = session.id,
+		settle = settle,
 		state = session.state,
 		partner = them,
 		incoming = session.state == "pending" and userId == session.b,
@@ -564,6 +584,9 @@ local NOTICES: { [string]: { string } } = {
 }
 
 function Trade.notice(reason: any): { text: string, tone: string }?
+	if reason == "too_soon" then
+		return { text = "La oferta acaba de cambiar: léela antes de confirmar.", tone = "warning" }
+	end
 	if reason == "too_many_fish" then
 		return {
 			text = string.format("Una oferta admite como máximo %d peces.", Trade.MAX_OFFER),
@@ -575,6 +598,31 @@ function Trade.notice(reason: any): { text: string, tone: string }?
 		return nil
 	end
 	return { text = entry[1], tone = entry[2] }
+end
+
+-- How many fish a list holds and what they are worth together: the two totals the trade screen shows next to Confirm so a
+-- player sees what they give against what they receive. Rows that are not fish are skipped.
+function Trade.totals(list: any): { count: number, value: number }
+	local count, value = 0, 0
+	if type(list) == "table" then
+		for _, entry in list do
+			if isFish(entry) then
+				count += 1
+				value += entry.value
+			end
+		end
+	end
+	return { count = count, value = value }
+end
+
+-- Who to save first after a swap: the player who gave the most value (the asker on a tie). The two profiles are two
+-- DataStore keys written one after the other, so a crash between them must lose a trade rather than copy a fish: saving
+-- the giver first means the worst case is that the receiver's gift is not saved yet. Returns { first, second }.
+function Trade.saveOrder(aId: number, bId: number, offerA: any, offerB: any): { number }
+	if Trade.totals(offerB).value > Trade.totals(offerA).value then
+		return { bId, aId }
+	end
+	return { aId, bId }
 end
 
 -- True when the profile's carried fish is one of the fish that just left it: its owner must stop carrying it.
