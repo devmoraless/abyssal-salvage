@@ -1,12 +1,13 @@
 # worklog/WL-1796097551-devmoraless-2-AS-020-hack.ubrZOY.md · AS-020
 
 ## Live summary
-- Done: Claim created; implementation pending
+- Done: lune run tests trade exit 0 (12 passed, key rules mutation-tested); full gate exit 0; design-lint exit 0; screen driven in Studio at 1280x720 and 390x844 (docs/screens/AS-020) · red at fc41c94: exit 1 (no assertion line recognized: the reviewer reads the log)
 - Decision: Own branch and worktree
 - Why: Parallel work without touching the main checkout
 - Failing: No validation run yet
 - Commands: `lune run tests trade`
-- Next: write the trade state machine in `tests/trade.spec.luau`
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/46; run .uak/bin/smoke
 
 ## History
 - 1796097551 | CLAIMED | devmoraless-2 | claim; next: write the trade state machine in `tests/trade.spec.luau` | Harness: unknown | Model: unknown
+- 1796099347 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/46; evidence: lune run tests trade exit 0 (12 passed, key rules mutation-tested); full gate exit 0; design-lint exit 0; screen driven in Studio at 1280x720 and 390x844 (docs/screens/AS-020) · red at fc41c94: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
