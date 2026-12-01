@@ -19,8 +19,33 @@ The counts are asserted by `tests/harpoonmodels.spec.luau` (each level has more 
 ## What the screenshot found
 The first version drew the Handle as a cylinder turned 90 degrees. A `Tool` is held by the orientation of its Handle and an `Attachment` is in the space of its part, so the `Tip` pointed sideways off the shaft and the harpoon would have been held crooked. The Lune test had compared the local position as if it were in tool space, so it passed. The test now checks the world position of the Tip and that the Handle is not rotated, it failed on the old code, and the Handle is now an unrotated block along Z (the rings stay cylinders).
 
+## Held in a hand (`harpoon-3-in-hand.jpg`, 1280 x 720)
+Each level was put in the real character's Backpack on a Play server and equipped with `Humanoid:EquipTool`. All five equip (`RightGrip` on the right hand), and the tip (-Z of the Handle) points forward and about 22 degrees up, 2.8 to 3.1 studs from the hand and 2.8 to 3.6 studs in front of the root (dot with the character's forward 0.64 to 0.82). The picture is level 3: the grip is at the hand and the cyan tip leads. This was not checked before the first review of this PR, which said so as "not verified".
+
+## The models were not in the game at all (found while checking the above)
+`Assets.setProviders` was never called by anything: AS-024, AS-025 and AS-026 each left plugging in the providers to the next one, so every player would have seen `Assets`' plain boxes however many models exist. `src/server/Services/AssetsService.luau` (Priority -2) now plugs `Providers.build(...)` (generated meshes first, then these low-poly builders) in at server start, and `tests/modelproviders.spec.luau` tests the whole chain with the real manifests, including every mesh failing to load.
+
+## What carrying a catch showed (`carried-void-dragon.jpg`, 1280 x 720)
+With the chain plugged in, a catch was carried through the real `CarryCatch` path (nine fish seeded in a test profile, one per species; the seeding was a temporary edit of `Profile` in the Rojo-served checkout and is not in this branch). Measured on the server, the longest side of the carried model:
+
+| Species (weight) | Before | After |
+| :--- | ---: | ---: |
+| NeonRay (40 kg) | 9.7 | 4.2 |
+| SunkenRelic (90 kg) | 9.0 | 5.2 |
+| AstralJelly (80 kg) | 8.5 | 4.1 |
+| SpectralSquid (200 kg) | 18.0 | 6.4 |
+| ReactorCore (300 kg) | 16.4 | 7.1 |
+| CrystalLeviathan (900 kg) | 28.4 | 9.0 |
+| ChronosAnomaly (1,800 kg) | 27.4 | 10.5 |
+| VoidDragon (3,500 kg) | **51.7** | **13.8** |
+| LanternFish (8 kg) | 4.3 | 2.6 |
+
+The cause: `ShowcaseService` scales a creature again by its weight (`Showcase.scale`, x0.5 to x6) on top of the size the model already had, and the hold point at the top of the model made a big creature hang below the hand (the dragon's centre 21 studs under the player). Recalibrated in this branch: the base size of a creature (generated and low-poly) is `Creatures.SIZE`, chosen so that at the species' average weight it is the size STYLE.md asks for, and the hold point is the middle of the model; `docs/art/STYLE.md` and the eight `docs/art/creatures/*.md` say so. The picture is the dragon after the fix: the generated mesh, 13.8 studs, in front of the player.
+
 ## Not covered
 - These are crude batons made of Parts: the head of every level is a block with small barbs and reads more like a club than a harpoon head, and levels 1 and 2 are the least distinct from each other. I judged them from this one image; `design-critic` does not apply (no UI).
-- Nobody held one: how a player's hand grips the Handle, the `Tool.Grip` and the swing were not checked in Studio.
-- No close-up of each level was taken.
-- Nothing in the game creates `Assets` yet, so no player sees these harpoons until `Assets.new({ lowPoly = ... })` is wired; the builders are the `harpoon` half of that provider (`Creatures` from AS-024 is the other half).
+- The swing and the fishing animation of a harpoon were not checked, and nothing equips a harpoon from `Assets` yet (`grep Assets.harpoon src` finds no caller), so the generated harpoons (the Harpoon_5 mesh is upright, see AS-028) are plugged in but unused.
+- The three biggest creatures (VoidDragon, ChronosAnomaly, CrystalLeviathan) still dip 1 to 3 studs below the deck surface in front of the player, because `ShowcaseService` holds the centre of the model 1 stud above the root; they do not collide. Raising the hold is a decision for the carry code, not for the model files.
+- The pedestals scale the same way (`Showcase.scale` on a 5 x 3 x 5 stud pedestal): a heavy catch is far bigger than its pedestal. Not measured here.
+- The low-poly creatures were not carried in Studio (every species has a generated mesh that wins); they were tested only through the chain in Lune with every mesh failing.
+- No close-up of each harpoon level was taken.

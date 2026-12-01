@@ -22,3 +22,7 @@ Run with `segmentation: none`.
 - Next to the other Epic, the ReactorCore, it is still the simpler of the two, but it now has the crystal crest the species is named for and its glow is the crystals, as the style asks.
 - The close-up in `docs/screens/AS-027/CrystalLeviathan.jpg` is the side view, 866 px wide (the Studio window is smaller than in earlier sessions).
 - `holdOffset` is half the final height (4.5): a first guess, not checked in the carry pose.
+
+## Recalibrated when the models were plugged into the game (AS-025)
+- `baseScale` 4.455 -> **1.411** and `holdOffset` -> `{ 0, 0, 0 }`. The sizes and the "final" numbers written above were the first calibration: they took the STYLE.md size as the base, but `ShowcaseService` scales a creature again by its weight (`Showcase.scale`), and the hold point at the top made it hang below the hand.
+- Measured in Studio on a real Play server (the real `CarryCatch` path, a 900 kg catch, Normal mutation): the longest side carried was **28.4 studs** before and is **9.0 studs** now. The new base is `Creatures.SIZE` (the same as the low-poly builder of this species): `docs/art/STYLE.md` explains it.

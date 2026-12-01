@@ -31,9 +31,19 @@ A model that does not match it is `rejected`, not patched.
 | Rig prop | 6 000 | built once per server |
 
 ## Scale (`baseScale`)
-Generated meshes come out about 1–2 studs. `baseScale` brings them to the in-game size, from the average weight on a log
-scale like `Assets` placeholders: about 3 studs for a LanternFish up to about 14 for the VoidDragon. Harpoons end near
-5 studs long. Record the real number after checking the model next to the other approved ones.
+Generated meshes come out about 1–2.5 studs. A creature is scaled **twice** in the game: `baseScale` first, then
+`Showcase.scale(kg, mutation)` when it is carried or put on a pedestal (x0.5 to x6, x1.4 for a 10 kg fish, x3.75 for a
+4,000 kg one). So `baseScale` makes the **base** size, and the size a player sees is base x `Showcase.scale(kg)`. The base
+of each species is `Creatures.SIZE` in `src/shared/Models/Creatures/init.luau` (2 studs for a LanternFish up to 3.75 for
+a VoidDragon), the same for the generated mesh and the low-poly builder, chosen so that **at the species' average weight**
+the creature in a player's arms is about 3 studs for a LanternFish up to about 14 for the VoidDragon. A test checks it.
+`baseScale` = `Creatures.SIZE[id]` / the longest raw side of the mesh as `CreateMeshPartAsync` gives it.
+The `holdOffset` of a creature is `{0, 0, 0}`: held by the middle of the model, which `ShowcaseService` puts in front of
+the chest (a hold point at the top makes a big creature hang below the hand and sink through the deck).
+Harpoons are not scaled again: they end near 5 studs long.
+How this was found: the first calibration used the 3 to 14 stud sizes as the base, and once the generated meshes were
+plugged into the game (AS-025) a carried VoidDragon measured 52 studs long. Check a model carried in Studio, not on a
+lineup, before recording a `baseScale`.
 
 ## Approval checklist (the `design-critic` and the agent both check it)
 1. Dark body, one clear glow, no more than two glow colors.

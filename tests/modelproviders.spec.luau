@@ -6,6 +6,7 @@
 local roblox = require("@lune/roblox")
 local Assets = require("../src/shared/Assets")
 local Providers = require("../src/shared/Models/Providers")
+local Creatures = require("../src/shared/Models/Creatures")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
 local EquipmentConfig = require("../src/shared/Config/EquipmentConfig")
 
@@ -205,5 +206,47 @@ return {
 		assert(fish ~= nil and fish.PrimaryPart.ClassName == "MeshPart", "what could be read still works")
 		local ray = assets.creature("NeonRay")
 		assert(ray ~= nil and ray:FindFirstChild("WingLeft", true) ~= nil, "what could not is the low-poly model")
+	end,
+
+	-- Seen in Studio once the chain was plugged in: a carried creature is scaled again by its weight, so the generated
+	-- meshes (sized as final) came out four times too big (a VoidDragon 52 studs long, its top held at the chest, its body
+	-- under the deck). The generated meshes now have the same base size as the low-poly builders of the same species, and
+	-- the same hold point (the middle of the model), so whichever one the chain gives, a creature is the same size.
+	the_generated_creatures_have_the_base_size_and_hold_point_of_the_low_poly_ones = function()
+		-- The longest raw side of each approved mesh, as CreateMeshPartAsync gave it in Studio (also in docs/art/creatures/).
+		local RAW_LONGEST: { [string]: number } = {
+			LanternFish = 1.62,
+			NeonRay = 2.80,
+			SunkenRelic = 1.80,
+			AstralJelly = 2.00,
+			SpectralSquid = 1.40,
+			ReactorCore = 2.00,
+			CrystalLeviathan = 2.02,
+			ChronosAnomaly = 2.20,
+			VoidDragon = 2.52,
+		}
+		local manifest: { [string]: any } = {}
+		for _, data in realData do
+			for id, entry in data do
+				manifest[id] = entry
+			end
+		end
+		for _, id in Creatures.IDS do
+			local entry = manifest[id]
+			assert(entry ~= nil and entry.kind == "creature", id .. " has a generated creature entry")
+			local base = RAW_LONGEST[id] * entry.baseScale
+			assert(
+				math.abs(base - Creatures.SIZE[id]) / Creatures.SIZE[id] <= 0.02,
+				id
+					.. " generated base size is "
+					.. string.format("%.2f", base)
+					.. " studs, the low-poly one is "
+					.. tostring(Creatures.SIZE[id])
+			)
+			assert(
+				entry.holdOffset[1] == 0 and entry.holdOffset[2] == 0 and entry.holdOffset[3] == 0,
+				id .. " is held by the middle of the model"
+			)
+		end
 	end,
 }

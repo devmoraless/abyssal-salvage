@@ -10,14 +10,16 @@
 -- It is the `creature` half of the `lowPoly` provider that Assets.new takes (AS-025 adds the harpoons).
 --
 -- A model is a Model named after the species: a PrimaryPart called Body at the origin, every other part welded to it,
--- nothing anchored (a carried model must move as one piece) and an Attachment `HoldPoint` on the Body at the top of the
--- model, like the generated ones. Facing is -Z (the head), up is +Y, +X is the creature's right.
+-- nothing anchored (a carried model must move as one piece) and an Attachment `HoldPoint` on the Body at the middle of
+-- the model, like the generated ones. Facing is -Z (the head), up is +Y, +X is the creature's right.
 --
 -- Each species lives in its own file in this folder as a function that describes its parts in relative units through the
 -- builder (`add`, `glow`, `mirror`, `mirrorGlow`); this module then scales the whole creature so its longest side is
--- `Creatures.SIZE[id]` studs, which is what makes a rarer species bigger (docs/art/STYLE.md: about 3 studs for a
--- LanternFish up to about 14 for the VoidDragon). The designs keep every part at least 0.2 relative units thick so none
--- falls under the 0.15 stud limit once scaled.
+-- `Creatures.SIZE[id]` studs, which is what makes a rarer species bigger. That is the size BEFORE the weight scaling of
+-- Showcase.scale (ShowcaseService and the pedestals scale a creature again by its weight, from x0.5 to x6): at the
+-- species' average weight the creature in a player's arms is the size docs/art/STYLE.md asks for, about 3 studs for a
+-- LanternFish up to about 14 for the VoidDragon. The designs keep every part at least 0.2 relative units thick so none
+-- falls under the 0.15 stud limit once scaled to that carried size.
 local Palette = require("./Palette")
 
 export type Spec = {
@@ -47,17 +49,20 @@ Creatures.IDS = {
 	"VoidDragon",
 } :: { string }
 
--- The longest side of each model, in studs, before the weight scaling of AS-010. Strictly growing with rarity.
+-- The longest side of each model, in studs, BEFORE the weight scaling of Showcase.scale (AS-010). Strictly growing with
+-- rarity. Each is the STYLE.md size divided by the scale of the species' average weight (x1.4 for a LanternFish, x3.75
+-- for a VoidDragon), nudged so a rarer species is never smaller. The generated meshes use the same numbers
+-- (Generated*.luau: raw size x baseScale), so whichever model the chain gives, a creature is the same size.
 Creatures.SIZE = {
-	LanternFish = 3,
-	NeonRay = 4.2,
-	AstralJelly = 4.5,
-	SunkenRelic = 5,
-	SpectralSquid = 6.5,
-	ReactorCore = 7,
-	CrystalLeviathan = 9,
-	ChronosAnomaly = 10.5,
-	VoidDragon = 14,
+	LanternFish = 2.0,
+	NeonRay = 2.15,
+	AstralJelly = 2.15,
+	SunkenRelic = 2.3,
+	SpectralSquid = 2.5,
+	ReactorCore = 2.6,
+	CrystalLeviathan = 2.85,
+	ChronosAnomaly = 3.05,
+	VoidDragon = 3.75,
 } :: { [string]: number }
 
 -- How many parts a model may use, by rarity: a silhouette gets more complex as it gets rarer, and a Common one is
@@ -229,10 +234,11 @@ local function build(env: any, id: string, draw: (any) -> ()): any
 		end
 	end
 
-	-- Held by the top of the model, centered on the Body (the generated models do the same, STYLE.md).
+	-- Held by the middle of the model (the generated models do the same). ShowcaseService puts the HoldPoint in front of the
+	-- chest: at the top (the first guess) a big creature hung below the hand and sank through the deck, seen in Studio.
 	local hold = env.Instance.new("Attachment")
 	hold.Name = "HoldPoint"
-	hold.Position = env.Vector3.new(0, hi[2] * k, 0)
+	hold.Position = env.Vector3.new(0, (lo[2] + hi[2]) / 2 * k, 0)
 	hold.Parent = body
 	return model
 end

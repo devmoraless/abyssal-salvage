@@ -18,3 +18,7 @@ Run with `segmentation: none`.
 - It matches the family best of the Uncommon pair: dark body, one clear glow color.
 - One panel of the bell has a brownish patch; harmless.
 - `holdOffset` is a first guess (the top of the model), not checked in the carry pose.
+
+## Recalibrated when the models were plugged into the game (AS-025)
+- `baseScale` 2.25 -> **1.075** and `holdOffset` -> `{ 0, 0, 0 }`. The sizes and the "final" numbers written above were the first calibration: they took the STYLE.md size as the base, but `ShowcaseService` scales a creature again by its weight (`Showcase.scale`), and the hold point at the top made it hang below the hand.
+- Measured in Studio on a real Play server (the real `CarryCatch` path, a 80 kg catch, Normal mutation): the longest side carried was **8.5 studs** before and is **4.1 studs** now. The new base is `Creatures.SIZE` (the same as the low-poly builder of this species): `docs/art/STYLE.md` explains it.

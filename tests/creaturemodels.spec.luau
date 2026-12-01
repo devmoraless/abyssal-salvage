@@ -7,6 +7,7 @@ local roblox = require("@lune/roblox")
 local Creatures = require("../src/shared/Models/Creatures")
 local Palette = require("../src/shared/Models/Palette")
 local CreaturesConfig = require("../src/shared/Config/CreaturesConfig")
+local Showcase = require("../src/shared/Showcase")
 
 local Vector3, Enum = roblox.Vector3, roblox.Enum
 local env = {
@@ -151,11 +152,14 @@ return {
 			)
 			local hold = body:FindFirstChild("HoldPoint")
 			assert(hold ~= nil and hold.ClassName == "Attachment", id .. " has a HoldPoint attachment on its Body")
-			-- The HoldPoint is the top of the model (where it is held by), centered on the Body.
+			-- The HoldPoint is the middle of the model, where ShowcaseService holds it in front of the chest. At the top
+			-- (the first guess) a big creature hangs below the hand and sinks through the deck: seen in Studio.
 			local box = bounds(model)
 			assert(
-				math.abs(hold.Position.Y - box.hi[2]) < 0.01 and hold.Position.X == 0 and hold.Position.Z == 0,
-				id .. " HoldPoint is at the top of the model, got y=" .. tostring(hold.Position.Y)
+				math.abs(hold.Position.Y - (box.lo[2] + box.hi[2]) / 2) < 0.01
+					and hold.Position.X == 0
+					and hold.Position.Z == 0,
+				id .. " HoldPoint is at the middle of the model, got y=" .. tostring(hold.Position.Y)
 			)
 			-- It stays in one piece when it is carried: every other part is welded to the Body and nothing is anchored.
 			for _, part in partsOf(model) do
@@ -210,10 +214,39 @@ return {
 				end
 			end
 		end
-		assert(
-			sizes.LanternFish < 4 and sizes.VoidDragon > 12,
-			"from about 3 studs to about 14, as docs/art/STYLE.md says"
-		)
+		-- ShowcaseService (and the pedestals) scale a creature again by its weight (Showcase.scale), so a model's size here
+		-- is the base before that. At the species' average weight the creature in the player's arms must be the size
+		-- docs/art/STYLE.md asks for, about 3 studs for a LanternFish up to about 14 for the VoidDragon (within 15 %).
+		-- Seen in Studio: sizes that already were the final ones came out 4 times too big once carried.
+		local STYLE_SIZE = {
+			LanternFish = 3,
+			NeonRay = 4.2,
+			AstralJelly = 4.5,
+			SunkenRelic = 5,
+			SpectralSquid = 6.5,
+			ReactorCore = 7,
+			CrystalLeviathan = 9,
+			ChronosAnomaly = 10.5,
+			VoidDragon = 14,
+		}
+		for _, species in CreaturesConfig.list do
+			local averageKg = (species.minKg + species.maxKg) / 2
+			local carried = sizes[species.id] * Showcase.scale(averageKg, "Normal")
+			local wanted = STYLE_SIZE[species.id]
+			assert(
+				math.abs(carried - wanted) / wanted <= 0.15,
+				species.id
+					.. " carried at its average weight is "
+					.. string.format("%.1f", carried)
+					.. " studs, STYLE.md asks about "
+					.. wanted
+			)
+			-- The biggest catch (the heaviest weight, a Colossal mutation hits the clamp) must stay a size a player can see past.
+			assert(
+				sizes[species.id] * Showcase.MAX_SCALE <= 30,
+				species.id .. " would be over 30 studs at the largest carry scale"
+			)
+		end
 	end,
 
 	parts_stay_under_the_budget = function()
@@ -307,12 +340,25 @@ return {
 	end,
 
 	no_part_is_thinner_than_0_15_studs = function()
+		-- At the scale a player sees it: the model is scaled by its weight when carried, so the rule is checked at the
+		-- species' average weight (a model on its own is smaller than that, and it is never shown without the scale).
+		local byId: { [string]: any } = {}
+		for _, species in CreaturesConfig.list do
+			byId[species.id] = species
+		end
 		for _, id in Creatures.IDS do
+			local species = byId[id]
+			local scale = Showcase.scale((species.minKg + species.maxKg) / 2, "Normal")
 			for _, part in partsOf(build(id)) do
-				local thinnest = math.min(part.Size.X, part.Size.Y, part.Size.Z)
+				local thinnest = math.min(part.Size.X, part.Size.Y, part.Size.Z) * scale
 				assert(
 					thinnest >= MIN_THICKNESS,
-					id .. "/" .. part.Name .. " is " .. tostring(thinnest) .. " studs thick: it would vanish on a phone"
+					id
+						.. "/"
+						.. part.Name
+						.. " is "
+						.. tostring(thinnest)
+						.. " studs thick when carried: it would vanish on a phone"
 				)
 			end
 		end

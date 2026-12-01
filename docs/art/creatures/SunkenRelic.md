@@ -22,3 +22,7 @@ Run with `segmentation: none`.
 - The body is dark slate grey rather than pure black; the family palette (dark body, one cyan glow) holds.
 - The close-up in `docs/screens/AS-027/SunkenRelic.jpg` is 866 px wide (the Studio window is smaller than in earlier sessions).
 - `holdOffset` is half the final height (1.8): a first guess, not checked in the carry pose.
+
+## Recalibrated when the models were plugged into the game (AS-025)
+- `baseScale` 2.222 -> **1.278** and `holdOffset` -> `{ 0, 0, 0 }`. The sizes and the "final" numbers written above were the first calibration: they took the STYLE.md size as the base, but `ShowcaseService` scales a creature again by its weight (`Showcase.scale`), and the hold point at the top made it hang below the hand.
+- Measured in Studio on a real Play server (the real `CarryCatch` path, a 90 kg catch, Normal mutation): the longest side carried was **9.0 studs** before and is **5.2 studs** now. The new base is `Creatures.SIZE` (the same as the low-poly builder of this species): `docs/art/STYLE.md` explains it.
