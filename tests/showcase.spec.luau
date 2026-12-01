@@ -203,4 +203,41 @@ return {
 			assert(Showcase.keep(descendant) == true, descendant.ClassName .. " of the placeholder must be kept")
 		end
 	end,
+
+	-- AS-025 plugged the generated meshes in, and the first load of a mesh yields inside Assets.creature: while one
+	-- attach waits, another can start (two CarryCatch inside the rate limit, or a respawn and a CarryCatch). Each attach
+	-- takes a ticket before it yields and keeps its model only if the ticket is still the latest afterwards; otherwise
+	-- two models would be welded to one character and the first could never be removed.
+	a_carry_that_waited_is_dropped_if_a_newer_one_started_or_it_was_cancelled = function()
+		local tickets = Showcase.newTickets()
+		local ana, beto = {}, {}
+
+		local first = tickets.take(ana)
+		assert(tickets.isCurrent(ana, first) == true, "the only attach in flight is the current one")
+		local second = tickets.take(ana)
+		assert(second ~= first, "every ticket is new")
+		assert(tickets.isCurrent(ana, first) == false, "the older attach must discard its model when it wakes")
+		assert(tickets.isCurrent(ana, second) == true, "the newer one keeps its model")
+
+		-- Players do not affect each other.
+		local other = tickets.take(beto)
+		assert(tickets.isCurrent(ana, second) == true and tickets.isCurrent(beto, other) == true, "independent keys")
+
+		-- Stopping (selling the fish, dropping it) cancels what is still in flight.
+		tickets.cancel(ana)
+		assert(tickets.isCurrent(ana, second) == false, "a cancelled attach is stale")
+		assert(tickets.isCurrent(beto, other) == true, "and only for that player")
+
+		-- A player who left is forgotten, and an old ticket of theirs is never current again, even for a new session.
+		local leaving = tickets.take(ana)
+		tickets.forget(ana)
+		assert(tickets.isCurrent(ana, leaving) == false, "a forgotten player has no current ticket")
+		local back = tickets.take(ana)
+		assert(
+			back ~= leaving and tickets.isCurrent(ana, leaving) == false,
+			"the old ticket stays stale after a new one"
+		)
+		-- A key that was never seen has no current ticket.
+		assert(tickets.isCurrent({}, 1) == false, "unknown key")
+	end,
 }

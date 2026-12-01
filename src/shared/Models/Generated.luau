@@ -14,8 +14,8 @@ local manifest: { [string]: MeshLoader.Entry } = {
 		textureId = "rbxassetid://123670082422817",
 		prompt = "chunky deep-sea anglerfish, very wide round fat body seen from the side, dark charcoal-navy skin, big wide mouth with thick blunt teeth, a THICK short curved stalk on the head ending in a LARGE round glowing cyan lantern bulb as big as the eye, two large glowing cyan eyes, thick rusty dark-brown fins. Only the lantern bulb and the eyes are bright cyan (#00E5C8), everything else is dark and desaturated. Stylized chunky low-poly game asset, bold simple shapes, no thin parts, hard facets, flat painted texture, readable silhouette, facing forward, centered, no text, no background.",
 		maxTriangles = 3000, -- requested from generate_mesh; the generated count was not measured
-		baseScale = 2, -- raw mesh is about 1.6 studs: 2 gives the ~3 studs STYLE.md asks for a Common species
-		holdOffset = { 0, 1.5, 0 }, -- first guess at the top of the body; refine when AS-027 checks the carry pose
+		baseScale = 1.235, -- raw mesh 1.62 studs: x1.235 is the 2 studs of Creatures.SIZE, before the weight scaling of Showcase.scale
+		holdOffset = { 0, 0, 0 }, -- held by the middle of the model (see Generated.creatures.luau)
 		generatedAt = "2026-11-28",
 		status = "approved",
 	},

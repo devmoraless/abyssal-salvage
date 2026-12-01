@@ -20,3 +20,7 @@ Run with `segmentation: none`.
 - The close-up in `docs/screens/AS-027/NeonRay.jpg` is 866 px wide (the Studio window was smaller that session).
 - The wide flat wings read best from above or at an angle; seen edge-on from the side it is a thin line.
 - `holdOffset` is a first guess (the top of the model), not checked in the carry pose.
+
+## Recalibrated when the models were plugged into the game (AS-025)
+- `baseScale` 1.786 -> **0.768** and `holdOffset` -> `{ 0, 0, 0 }`. The sizes and the "final" numbers written above were the first calibration: they took the STYLE.md size as the base, but `ShowcaseService` scales a creature again by its weight (`Showcase.scale`), and the hold point at the top made it hang below the hand.
+- Measured in Studio on a real Play server (the real `CarryCatch` path, a 40 kg catch, Normal mutation): the longest side carried was **9.7 studs** before and is **4.2 studs** now. The new base is `Creatures.SIZE` (the same as the low-poly builder of this species): `docs/art/STYLE.md` explains it.

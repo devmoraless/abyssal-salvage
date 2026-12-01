@@ -17,3 +17,7 @@ Run with `segmentation: none`.
 ## Notes
 - It looks friendlier than "ghostly" because of the big round eyes; the arms have a pale pink highlight on their underside. Accepted: the palette and the family look are right.
 - `holdOffset` is a first guess (the top of the model), not checked in the carry pose.
+
+## Recalibrated when the models were plugged into the game (AS-025)
+- `baseScale` 5 -> **1.786** and `holdOffset` -> `{ 0, 0, 0 }`. The sizes and the "final" numbers written above were the first calibration: they took the STYLE.md size as the base, but `ShowcaseService` scales a creature again by its weight (`Showcase.scale`), and the hold point at the top made it hang below the hand.
+- Measured in Studio on a real Play server (the real `CarryCatch` path, a 200 kg catch, Normal mutation): the longest side carried was **18.0 studs** before and is **6.4 studs** now. The new base is `Creatures.SIZE` (the same as the low-poly builder of this species): `docs/art/STYLE.md` explains it.

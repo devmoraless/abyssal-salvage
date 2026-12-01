@@ -91,6 +91,40 @@ local DENIED_CLASSES = {
 	"Actor",
 }
 
+-- A ticket counter per key (a player) for work that can yield. Taking a ticket before the yield and asking `isCurrent`
+-- after it tells the work whether it is still wanted: a newer `take` for the same key, a `cancel` (stop carrying) or a
+-- `forget` (the player left) makes every older ticket stale, so a stale carry destroys its model instead of welding a second
+-- one to the character. Tickets only grow, so an old one never becomes current again, even for a returning player.
+function Showcase.newTickets()
+	local latest: { [any]: number } = {}
+	local issued = 0
+	local self = {}
+
+	-- A new ticket for `key`; every older one of that key is stale from now on.
+	function self.take(key: any): number
+		issued += 1
+		latest[key] = issued
+		return issued
+	end
+
+	function self.isCurrent(key: any, ticket: number): boolean
+		return latest[key] == ticket
+	end
+
+	-- Whatever is in flight for `key` is no longer wanted.
+	function self.cancel(key: any)
+		issued += 1
+		latest[key] = issued
+	end
+
+	-- The key is gone (the player left): nothing in flight is wanted and nothing is kept.
+	function self.forget(key: any)
+		latest[key] = nil
+	end
+
+	return self
+end
+
 -- True when `instance` may stay on a carried model. The denied classes win over the allowed ones.
 function Showcase.keep(instance: any): boolean
 	for _, className in DENIED_CLASSES do

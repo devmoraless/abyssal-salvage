@@ -21,6 +21,9 @@ ShowcaseService.Priority = 20
 local dataService: any
 local limiter: RateLimit.Limiter
 local visuals: { [Player]: Model } = {}
+-- Assets.creature can yield (the first load of a generated mesh): while an attach waits, another one can start. Each attach
+-- takes a ticket first and keeps its model only if it is still the latest afterwards.
+local tickets = Showcase.newTickets()
 
 local function clearVisual(player: Player)
 	local model = visuals[player]
@@ -48,6 +51,7 @@ end
 -- the aim of other players.
 local function attach(player: Player, fish: any)
 	clearVisual(player)
+	local ticket = tickets.take(player)
 	if player.Parent == nil then
 		return
 	end
@@ -56,7 +60,21 @@ local function attach(player: Player, fish: any)
 	if root == nil or not root:IsA("BasePart") then
 		return
 	end
-	local model = Assets.creature(fish.speciesId)
+	local model = Assets.creature(fish.speciesId) -- may yield: the first load of a generated mesh
+	-- It may have waited: a newer carry, stopping, the player leaving or a respawn can have happened meanwhile. A stale
+	-- carry destroys its model; otherwise two models would be welded to one character and the first could never be removed.
+	if
+		model == nil
+		or not tickets.isCurrent(player, ticket)
+		or player.Parent == nil
+		or player.Character ~= character
+		or root.Parent ~= character
+	then
+		if model ~= nil then
+			model:Destroy()
+		end
+		return
+	end
 	local primary = model.PrimaryPart
 	if primary == nil then
 		model:Destroy()
@@ -105,6 +123,7 @@ function ShowcaseService.stopCarrying(player: Player)
 	if profile then
 		profile.carried = nil
 	end
+	tickets.cancel(player) -- a carry still waiting for its mesh must not appear after this
 	clearVisual(player)
 end
 
@@ -170,6 +189,7 @@ function ShowcaseService.Start()
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
+		tickets.forget(player)
 		clearVisual(player)
 		limiter:forget(player.UserId)
 	end)

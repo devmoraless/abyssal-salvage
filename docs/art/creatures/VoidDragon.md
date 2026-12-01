@@ -17,3 +17,7 @@ Run with `segmentation: none`.
 - The wings are a vivid blue-violet gradient and the chest is orange-brown, more saturated than "dark and desaturated, glow only on eyes, horns and ribs". Accepted because it is the one creature allowed to stand out and the dark armor ties it to the family.
 - 7,850 triangles is 150 under the 8,000 budget.
 - `holdOffset` is a first guess (the top of the model), not checked in the carry pose. A carried creature this big (14 studs) needs its carry scale checked in play.
+
+## Recalibrated when the models were plugged into the game (AS-025)
+- `baseScale` 5.554 -> **1.488** and `holdOffset` -> `{ 0, 0, 0 }`. The sizes and the "final" numbers written above were the first calibration: they took the STYLE.md size as the base, but `ShowcaseService` scales a creature again by its weight (`Showcase.scale`), and the hold point at the top made it hang below the hand.
+- Measured in Studio on a real Play server (the real `CarryCatch` path, a 3500 kg catch, Normal mutation): the longest side carried was **51.7 studs** before and is **13.8 studs** now. The new base is `Creatures.SIZE` (the same as the low-poly builder of this species): `docs/art/STYLE.md` explains it.
