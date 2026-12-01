@@ -1,0 +1,8 @@
+# ledger: epoch, command, task, exit, code, ms, agent, harness (exit - = ended in an exec; #sum rows = older lines, counted)
+1796083160	done	AS-019	0	-	26021	devmoraless-2	claude-code
+1796083352	done	AS-024	0	-	31375	devmoraless-2	claude-code
+1796083384	review	AS-024	0	-	11316	devmoraless-4	claude-code
+1796083388	status	AS-024	0	-	2652	devmoraless-4	claude-code
+1796083456	status	AS-024	0	-	9104	devmoraless-4	claude-code
+1796083502	review	AS-024	0	-	11480	devmoraless-4	claude-code
+1796083527	status	AS-024	0	-	7240	devmoraless-2	claude-code
