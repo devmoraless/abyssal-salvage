@@ -27,8 +27,8 @@ local TEXT = {
 	accept = "Aceptar",
 	decline = "Rechazar",
 	cancel = "Cancelar",
-	theirOffer = "%s te ofrece (%d)",
-	myOffer = "Tu oferta: %d de %d",
+	theirOffer = "Recibes (%d)",
+	myOffer = "Ofreces %d/%d",
 	backpack = "Tu mochila",
 	nothing = "Nada todavía.",
 	emptyBackpack = "No tienes peces para ofrecer.",
@@ -42,12 +42,15 @@ local TEXT = {
 	no = "pendiente",
 	row = "%s · %.1f kg · $%d",
 	rowMutated = "%s (%s) · %.1f kg · $%d",
-	more = "Hay más peces en tu mochila de los que se muestran aquí.",
+	showMine = "Mis peces",
+	showTheirs = "Lo que recibo",
 }
 
 local PANEL_WIDTH = 300
-local PANEL_TOP = 0.2 -- of the screen height
-local CHROME_HEIGHT = 190 -- design px of the panel that is not the scrolling body: title, status, buttons, padding
+-- Of the screen height. Higher than the shop's: a trade has two lists and a modal covers the HUD anyway; only the bottom
+-- third of a phone (thumbstick and jump button) has to stay free.
+local PANEL_TOP = 0.08
+local CHROME_HEIGHT = 205 -- design px of the panel that is not the scrolling body: title, header, status, buttons, padding
 local MAX_OFFER = 6 -- the server's limit (Trade.MAX_OFFER): only for the counter
 local MAX_ROWS = 60
 
@@ -56,6 +59,7 @@ local TradeScreen = {}
 local state: any = nil
 local latest: any = nil -- the last { trade = view } the server sent
 local remotes: any = nil
+local build: () -> () -- redraws the open screen from `latest` (defined below, used by the section switch)
 
 local function fire(name: string, ...: any)
 	local event = if remotes then remotes:FindFirstChild(name) else nil
@@ -164,77 +168,95 @@ local function buildOpen(kit: any, panel: any, view: any)
 	local theirs = if type(view.theirs) == "table" then view.theirs else {}
 	local mine = if type(view.mine) == "table" then view.mine else {}
 	local backpack = if type(view.backpack) == "table" then view.backpack else {}
-	local body = newList(panel, "Body", bodyHeight())
-
-	-- The hero: what the other player offers, the first thing in the list.
-	kit.Label({
-		text = string.format(TEXT.theirOffer, view.partnerName or "?", #theirs),
+	-- One list at a time, because a phone has room for about four rows: what the other player offers (the hero: what you
+	-- are about to receive) or your own backpack to choose what to offer. A switch next to the section title changes it;
+	-- it starts on your backpack until you have offered something.
+	if state.tab == nil then
+		state.tab = if #mine == 0 then "mine" else "theirs"
+	end
+	local tab = state.tab
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.BackgroundTransparency = 1
+	header.Size = UDim2.new(1, 0, 0, Theme.touchTarget)
+	header.Parent = panel
+	local heading = kit.Label({
+		text = if tab == "theirs"
+			then string.format(TEXT.theirOffer, #theirs)
+			else string.format(TEXT.myOffer, #mine, MAX_OFFER),
 		size = "title",
 		tone = "accent",
 		font = "number",
 		fit = true,
-		name = "TheirOffer",
-		parent = body,
-	}).LayoutOrder =
-		1
-	if #theirs == 0 then
-		kit.Label({ text = TEXT.nothing, tone = "textMuted", name = "TheirNothing", parent = body }).LayoutOrder = 2
-	end
-	for index, fish in theirs do
-		if index > MAX_ROWS then
-			break
-		end
-		kit.Label({ text = fishText(fish), size = "body", fit = true, name = "TheirFish", parent = body }).LayoutOrder = 1
-			+ index
-	end
+		name = "Heading",
+		parent = header,
+	})
+	heading.Size = UDim2.new(1, -128, 1, 0)
+	local switch = kit.Button({
+		text = if tab == "theirs" then TEXT.showMine else TEXT.showTheirs,
+		kind = "secondary",
+		width = 120,
+		onClick = function()
+			state.tab = if tab == "theirs" then "mine" else "theirs"
+			build()
+		end,
+		name = "Switch",
+		parent = header,
+	})
+	switch.AnchorPoint = Vector2.new(1, 0)
+	switch.Position = UDim2.fromScale(1, 0)
 
-	local base = 20
-	kit.Label({
-		text = string.format(TEXT.myOffer, #mine, MAX_OFFER),
-		tone = "textMuted",
-		name = "MyOffer",
-		parent = body,
-	}).LayoutOrder =
-		base
-	kit.Label({ text = TEXT.backpack, size = "small", tone = "textMuted", name = "BackpackTitle", parent = body }).LayoutOrder = base
-		+ 1
-	if #backpack == 0 then
-		kit.Label({ text = TEXT.emptyBackpack, tone = "textMuted", name = "EmptyBackpack", parent = body }).LayoutOrder = base
-			+ 2
-	end
-	local offered = offeredSet(view)
-	for index, fish in backpack do
-		if index > MAX_ROWS then
-			break
+	local body = newList(panel, "Body", bodyHeight())
+	if tab == "theirs" then
+		if #theirs == 0 then
+			kit.Label({ text = TEXT.nothing, tone = "textMuted", name = "TheirNothing", parent = body })
 		end
-		if type(fish) == "table" and type(fish.id) == "string" then
-			local row = Instance.new("Frame")
-			row.Name = "Row_" .. fish.id
-			row.LayoutOrder = base + 1 + index
-			row.BackgroundTransparency = 1
-			row.Size = UDim2.new(1, -Theme.spacing.sm, 0, Theme.touchTarget)
-			row.Parent = body
-			local label = kit.Label({
-				text = fishText(fish),
-				size = "body",
-				tone = if offered[fish.id] then "accent" else "text",
-				fit = true,
-				parent = row,
-			})
-			label.Size = UDim2.new(1, -92, 1, 0)
-			local fishId = fish.id
-			local button = kit.Button({
-				text = if offered[fish.id] then TEXT.remove else TEXT.offer,
-				kind = if offered[fish.id] then "primary" else "secondary",
-				width = 84,
-				onClick = function()
-					fire("TradeSetOffer", view.id, toggled(view, fishId))
-				end,
-				name = "Toggle",
-				parent = row,
-			})
-			button.AnchorPoint = Vector2.new(1, 0)
-			button.Position = UDim2.fromScale(1, 0)
+		for index, fish in theirs do
+			if index > MAX_ROWS then
+				break
+			end
+			local label =
+				kit.Label({ text = fishText(fish), size = "body", fit = true, name = "TheirFish", parent = body })
+			label.LayoutOrder = index
+		end
+	else
+		if #backpack == 0 then
+			kit.Label({ text = TEXT.emptyBackpack, tone = "textMuted", name = "EmptyBackpack", parent = body })
+		end
+		local offered = offeredSet(view)
+		for index, fish in backpack do
+			if index > MAX_ROWS then
+				break
+			end
+			if type(fish) == "table" and type(fish.id) == "string" then
+				local row = Instance.new("Frame")
+				row.Name = "Row_" .. fish.id
+				row.LayoutOrder = index
+				row.BackgroundTransparency = 1
+				row.Size = UDim2.new(1, -Theme.spacing.sm, 0, Theme.touchTarget)
+				row.Parent = body
+				local label = kit.Label({
+					text = fishText(fish),
+					size = "body",
+					tone = if offered[fish.id] then "accent" else "text",
+					fit = true,
+					parent = row,
+				})
+				label.Size = UDim2.new(1, -92, 1, 0)
+				local fishId = fish.id
+				local button = kit.Button({
+					text = if offered[fish.id] then TEXT.remove else TEXT.offer,
+					kind = "secondary", -- the offered rows are told apart by their text, so Confirm stays the one filled button
+					width = 84,
+					onClick = function()
+						fire("TradeSetOffer", view.id, toggled(view, fishId))
+					end,
+					name = "Toggle",
+					parent = row,
+				})
+				button.AnchorPoint = Vector2.new(1, 0)
+				button.Position = UDim2.fromScale(1, 0)
+			end
 		end
 	end
 
@@ -275,7 +297,7 @@ local function buildOpen(kit: any, panel: any, view: any)
 	})
 end
 
-local function build()
+function build()
 	if state == nil then
 		return
 	end
