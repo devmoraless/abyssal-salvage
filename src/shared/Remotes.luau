@@ -5,7 +5,7 @@
 --   C2S      client asks, the server validates.
 --   S2C      server tells one client.
 --   S2C_ALL  server tells every client.
--- Trade payloads are defined by the trade task (AS-020).
+-- Trade (AS-020): the client names a player, a trade id, fish ids and a revision, never a fish, a weight or a price.
 local Remotes = {
 	events = {
 		RequestCast = "RequestCast", -- C2S point: Vector3
@@ -29,12 +29,12 @@ local Remotes = {
 		ClaimDailyStreak = "ClaimDailyStreak", -- C2S none
 		StreakUpdated = "StreakUpdated", -- S2C { canClaim, nextDay, reward, rows: { { day, reward, state } } } the streak screen's view
 		BuyMerchantItem = "BuyMerchantItem", -- C2S itemId: string
-		TradeRequest = "TradeRequest", -- C2S see AS-020
-		TradeRespond = "TradeRespond", -- C2S see AS-020
-		TradeSetOffer = "TradeSetOffer", -- C2S see AS-020
-		TradeConfirm = "TradeConfirm", -- C2S see AS-020
-		TradeCancel = "TradeCancel", -- C2S see AS-020
-		TradeStateChanged = "TradeStateChanged", -- S2C the trade's state
+		TradeRequest = "TradeRequest", -- C2S targetUserId: number
+		TradeRespond = "TradeRespond", -- C2S tradeId: number, accept: boolean (only the player who was asked)
+		TradeSetOffer = "TradeSetOffer", -- C2S tradeId: number, fishIds: { string } (up to 6 of the sender's own fish; clears both confirmations)
+		TradeConfirm = "TradeConfirm", -- C2S tradeId: number, revision: number (the offer the player was looking at)
+		TradeCancel = "TradeCancel", -- C2S tradeId: number
+		TradeStateChanged = "TradeStateChanged", -- S2C { trade: { id, state, partner, partnerName, incoming, mine, theirs, myConfirmed, theirConfirmed, revision, settle (whole seconds before a confirmation counts), backpack } } or { closed = true, reason: string }
 		Notice = "Notice", -- S2C { text: string, tone: string? } a short message on that player's screen (a toast)
 	},
 	-- RemoteFunctions: the client asks for a snapshot, the server answers (never trust what the client sends back).
