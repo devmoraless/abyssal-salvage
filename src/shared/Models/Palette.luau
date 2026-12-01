@@ -30,7 +30,7 @@ function Palette.color(env: any, name: any): any?
 	if rgb == nil then
 		return nil
 	end
-	return env.Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+	return env.Color3.fromRGB(rgb[1], rgb[2], rgb[3]) -- design-lint: ok (art palette, not UI)
 end
 
 return Palette
