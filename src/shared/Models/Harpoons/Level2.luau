@@ -1,7 +1,7 @@
 --!strict
 -- Level 2, titanium: a clean steel shaft with three bands and a pommel, a sharper head, and one thin cyan line along it.
 return function(b: any)
-	b.add("Handle", "Cylinder", { 4.0, 0.34, 0.34 }, { 0, 0, 0 }, "steel", { rot = { 0, 90, 0 } })
+	b.add("Handle", "Block", { 0.34, 0.34, 4.0 }, { 0, 0, 0 }, "steel")
 	for index = 1, 3 do
 		b.add(
 			"Band" .. index,

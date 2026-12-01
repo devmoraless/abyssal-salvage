@@ -130,15 +130,23 @@ return {
 				"level " .. level .. " has a Tip attachment on its Handle"
 			)
 
-			-- The tip is at the -Z end of the harpoon (STYLE.md: tip toward -Z), centered on its axis, and it is the
-			-- front of the whole thing, not of the shaft alone.
-			local box = bounds(tool)
+			-- An Attachment is measured in the space of the part it sits on, and a Tool is held by the orientation of its
+			-- Handle: so the Handle must not be rotated (a rotated Handle would hold the harpoon sideways and point
+			-- its Tip off the shaft), and the Tip, in the world, is at the -Z end of the whole harpoon (STYLE.md: tip
+			-- toward -Z), centered on its axis.
+			local rx, ry, rz = handle.CFrame:ToEulerAnglesXYZ()
 			assert(
-				math.abs(tip.Position.Z - box.lo[3]) < 0.01 and tip.Position.X == 0 and tip.Position.Y == 0,
+				math.abs(rx) < 1e-4 and math.abs(ry) < 1e-4 and math.abs(rz) < 1e-4,
+				"level " .. level .. " Handle is not rotated"
+			)
+			local box = bounds(tool)
+			local worldTip = handle.CFrame * tip.Position
+			assert(
+				math.abs(worldTip.Z - box.lo[3]) < 0.01 and math.abs(worldTip.X) < 0.01 and math.abs(worldTip.Y) < 0.01,
 				"level "
 					.. level
 					.. " Tip is at the -Z end, got z="
-					.. tostring(tip.Position.Z)
+					.. tostring(worldTip.Z)
 					.. " vs "
 					.. tostring(box.lo[3])
 			)

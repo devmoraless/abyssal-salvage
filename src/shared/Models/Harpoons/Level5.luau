@@ -2,7 +2,7 @@
 -- Level 5, void: a black shaft and a head crowned with five glowing violet prongs, two violet runes along the shaft and a
 -- cyan spark in the middle of the crown. The most complex one, and the only one led by violet.
 return function(b: any)
-	b.add("Handle", "Cylinder", { 4.0, 0.34, 0.34 }, { 0, 0, 0 }, "abyss", { rot = { 0, 90, 0 } })
+	b.add("Handle", "Block", { 0.34, 0.34, 4.0 }, { 0, 0, 0 }, "abyss")
 	b.add("HeadBase", "Block", { 0.7, 0.7, 0.9 }, { 0, 0, -2.3 }, "abyss")
 	b.glow("Prong1", "Block", { 0.3, 0.3, 1.4 }, { 0, 0, -3.2 }, "violet")
 	b.mirrorGlow("Prong2", "Block", { 0.25, 0.25, 1.1 }, { 0.35, 0, -3.0 }, "violet", { rot = { 0, -20, 0 } })

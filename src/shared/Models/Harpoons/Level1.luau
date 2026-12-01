@@ -1,7 +1,7 @@
 --!strict
 -- Level 1, rust: old iron with a rope-wrapped grip and a plain head with two small barbs. No glow at all.
 return function(b: any)
-	b.add("Handle", "Cylinder", { 4.0, 0.34, 0.34 }, { 0, 0, 0 }, "rust", { rot = { 0, 90, 0 } })
+	b.add("Handle", "Block", { 0.34, 0.34, 4.0 }, { 0, 0, 0 }, "rust")
 	for index = 1, 3 do
 		b.add(
 			"GripWrap" .. index,

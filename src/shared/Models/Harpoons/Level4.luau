@@ -2,7 +2,7 @@
 -- Level 4, quantum: a thin dark core rod with five segments floating apart along a line, held together by sparks of
 -- light in the gaps (cyan above, violet below), and a steel head.
 return function(b: any)
-	b.add("Handle", "Cylinder", { 4.0, 0.3, 0.3 }, { 0, 0, 0 }, "abyss", { rot = { 0, 90, 0 } })
+	b.add("Handle", "Block", { 0.3, 0.3, 4.0 }, { 0, 0, 0 }, "abyss")
 	for index = 1, 5 do
 		b.add("Segment" .. index, "Block", { 0.55, 0.55, 0.55 }, { 0, 0, -2.4 + index * 0.8 }, "steel")
 	end

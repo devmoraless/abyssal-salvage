@@ -183,10 +183,11 @@ local function build(env: any, level: number, draw: (any) -> ()): any
 		end
 	end
 
-	-- Where the harpoon points: the front (-Z end) of the whole thing, centered on its axis.
+	-- Where the harpoon points: the front (-Z end) of the whole thing, centered on its axis. An Attachment is in the space of
+	-- its part and a Tool is held by the orientation of its Handle, so every level draws its Handle unrotated, along Z.
 	local tip = env.Instance.new("Attachment")
 	tip.Name = "Tip"
-	tip.Position = env.Vector3.new(0, 0, lo[3] * k)
+	tip.Position = handle.CFrame:PointToObjectSpace(env.Vector3.new(0, 0, lo[3] * k))
 	tip.Parent = handle
 	return tool
 end
