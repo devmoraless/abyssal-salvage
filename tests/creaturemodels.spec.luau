@@ -111,7 +111,7 @@ local READS_AS: { [string]: { exact: { string }, prefix: { [string]: number }? }
 		exact = { "Head", "FinLeft", "FinRight", "EyeLeft", "EyeRight" },
 		prefix = { Arm = 8, Feeder = 2 },
 	},
-	ReactorCore = { exact = { "Core", "Ring", "RingGlow" }, prefix = { Fin = 4, Pipe = 2 } },
+	ReactorCore = { exact = { "Core", "Ring1", "Ring6" }, prefix = { RingGlow = 3, Fin = 4, Pipe = 2 } },
 	CrystalLeviathan = { exact = { "Jaw", "Neck1", "Neck2" }, prefix = { Crystal = 5 } },
 	ChronosAnomaly = { exact = { "Gear1", "Gear2" }, prefix = { RingA = 6, RingB = 6, RingC = 4 } },
 	VoidDragon = {

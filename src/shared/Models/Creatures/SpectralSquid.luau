@@ -3,7 +3,7 @@
 return function(b: any)
 	b.add("Body", "Ball", { 1.4, 1.4, 3.4 }, { 0, 0, 0 }, "navy")
 	b.add("Head", "Ball", { 1.2, 1.2, 1.2 }, { 0, 0, -1.9 }, "slate")
-	b.mirrorGlow("Fin", "Block", { 1.0, 0.25, 1.3 }, { 0.95, 0, 0.9 }, "cyan")
+	b.mirrorGlow("Fin", "Wedge", { 0.25, 1.4, 1.6 }, { 1.4, 0, 0.9 }, "cyan", { rot = { 0, 0, -90 } })
 	b.mirrorGlow("Eye", "Ball", { 0.5, 0.5, 0.5 }, { 0.7, 0.15, -2.2 }, "cyan")
 	for index = 1, 8 do
 		local angle = (index - 1) * math.pi / 4
