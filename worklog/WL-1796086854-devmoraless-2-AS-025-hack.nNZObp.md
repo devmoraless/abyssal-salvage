@@ -1,12 +1,13 @@
 # worklog/WL-1796086854-devmoraless-2-AS-025-hack.nNZObp.md · AS-025
 
 ## Live summary
-- Done: Claim created; implementation pending
+- Done: lune run tests harpoonmodels exit 0 (6 passed); full gate exit 0; design-lint exit 0; five levels checked in Studio at 1280x720 (docs/screens/AS-025) · red at 4872b1d: exit 1 (no assertion line recognized: the reviewer reads the log)
 - Decision: Own branch and worktree
 - Why: Parallel work without touching the main checkout
 - Failing: No validation run yet
 - Commands: `lune run tests harpoonmodels`
-- Next: write the test over levels 1–5 from EquipmentConfig
+- Next: Another agent reviews https://github.com/devmoraless/abyssal-salvage/pull/45; run .uak/bin/smoke
 
 ## History
 - 1796086854 | CLAIMED | devmoraless-2 | claim; next: write the test over levels 1–5 from EquipmentConfig | Harness: unknown | Model: unknown
+- 1796090387 | REVIEW | devmoraless-2 | done; PR https://github.com/devmoraless/abyssal-salvage/pull/45; evidence: lune run tests harpoonmodels exit 0 (6 passed); full gate exit 0; design-lint exit 0; five levels checked in Studio at 1280x720 (docs/screens/AS-025) · red at 4872b1d: exit 1 (no assertion line recognized: the reviewer reads the log); reviewer: - | Harness: unknown | Model: unknown
